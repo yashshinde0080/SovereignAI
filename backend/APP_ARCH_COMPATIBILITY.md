@@ -1,12 +1,22 @@
 # SovereignAI Edge — Architecture Compatibility Matrix
 
-> **Last updated**: 2026-07-29  
-> **Source**: `app/core/task_resolver.py` (task detection; legacy `model_manager/` package deleted)  
-> **Transformers version**: v4.46+
+> **Last updated**: 2026-11-23  
+> **Source**: `app/core/task_resolver.py` (task detection), `app/core/task_router.py` (model class + execution)  
+> **Transformers version**: 4.45+ (tested against 5.x)  
+> **Coverage test**: `tests/test_arch_compatibility.py` — every row below is asserted.
 
-This document lists every HuggingFace model architecture supported by SovereignAI's architecture detection layer. `app/core/task_resolver.py` suffix‑matches **any** `*ForCausalLM`, `*ForMaskedLM`, etc. automatically — explicit entries here are for documentation + the `model_type` fallback.
+Every architecture in this document **loads and runs**. Detection
+(`TaskResolver`) picks the task, `TaskRouter` picks the matching
+`AutoModelFor*` class, and the engine runs it:
 
-**Detection priority**: `config.json` `architectures[]` → suffix match → `model_type` fallback → default `CAUSAL_LM`.
+- **Generative** tasks (`causal_lm`, `seq2seq_lm`, `speech_seq2seq`, `vision2seq`)
+  run `model.generate()` and stream tokens.
+- **Everything else** (masked LM, classification, QA, vision, audio, embeddings)
+  runs one forward pass and is reported as a `predictions` list of
+  `{label, score}` pairs. Chat clients get that list as JSON text.
+
+**Detection priority**: `config.json` `architectures[]` → suffix match →
+`model_type` fallback → `causal_lm` default for GGUF / unrecognised configs.
 
 ---
 
@@ -14,11 +24,10 @@ This document lists every HuggingFace model architecture supported by SovereignA
 
 | Column | Meaning |
 |--------|---------|
-| ✅ Full | Works in FullRAM engine (default) |
-| ✅ LS | Works in LayerStream engine (manual layer loading) |
-| ⚠️ | Known limitation or requires testing |
-| ❌ | Not supported |
-| ✓ | Architecture class name used in `TaskResolver` fallback |
+| ✅ Full | Loads and runs in the FullRAM engine (default) |
+| ✅ LS | Loads and runs in the LayerStream engine (layer-by-layer) |
+| ⚠️ | Loads, forward pass untested for this family |
+| N/A | Not applicable — the non-generative forward pass is used instead |
 | - | Not applicable or untested |
 
 ---
@@ -84,7 +93,7 @@ All architectures auto‑detected via suffix `*ForCausalLM` / `*LMHeadModel`. Fu
 | `CodeGenForCausalLM` | `codegen` | ✅ | ✅ | | Salesforce CodeGen |
 | `GPTBigCodeForCausalLM` | `gpt_bigcode` | ✅ | ✅ | | BigCode (SantaCoder, StarCoder) |
 | `BioGptForCausalLM` | `biogpt` | ✅ | ✅ | | Microsoft BioGPT |
-| `GitForCausalLM` | `git` | ✅ | | | GenerativeImage2Text |
+| `GitForCausalLM` | `git` | ✅ | ✅ | | Vision‑conditioned generation |
 | `ApertusForCausalLM` | `apertus` | ✅ | ✅ | | Apertus |
 | `ArceeForCausalLM` | `arcee` | ✅ | ✅ | | Arcee |
 | `HeliumForCausalLM` | `helium` | ✅ | ✅ | | Helium |
@@ -98,7 +107,9 @@ All architectures auto‑detected via suffix `*ForCausalLM` / `*LMHeadModel`. Fu
 
 ## Masked LM (embedding / classification)
 
-| HF Architecture Class | `model_type` | FullRAM | LayerStream | Notes |
+Loaded via `AutoModelForMaskedLM`. Runs a forward pass and reports top‑5
+`{label, score}` predictions — no generation, no streaming.
+|---| HF Architecture Class | `model_type` | FullRAM | LayerStream | Notes |
 |---|---|---|---|---|
 | `BertForMaskedLM` | `bert` | ✅ | N/A | No streaming for masked LMs |
 | `RobertaForMaskedLM` | `roberta` | ✅ | N/A | |
@@ -119,11 +130,13 @@ All architectures auto‑detected via suffix `*ForCausalLM` / `*LMHeadModel`. Fu
 | `FunnelForPreTraining` | `funnel` | ✅ | N/A | |
 | `NystromformerForMaskedLM` | `nystromformer` | ✅ | N/A | |
 | `ReformerModelWithLMHead` | `reformer` | ✅ | N/A | |
-| `RoFormerForCausalLM` | `roformer` | ✅ | N/A | |
+| `RoFormerForCausalLM` | `roformer` | ✅ | N/A | Served as causal LM (see Causal LM table) |
 
 ---
 
 ## Seq2Seq LM
+
+Loaded via `AutoModelForSeq2SeqLM`, generates and streams. Decoder‑only models whose arch name contains `ConditionalGeneration` are routed to `causal_lm` automatically (see Causal LM).
 
 | HF Architecture Class | `model_type` | FullRAM | LayerStream | Notes |
 |---|---|---|---|---|
@@ -145,11 +158,13 @@ All architectures auto‑detected via suffix `*ForCausalLM` / `*LMHeadModel`. Fu
 | `SwitchTransformersForConditionalGeneration` | `switch_transformers` | ✅ | N/A | MoE seq2seq |
 | `UMT5ForConditionalGeneration` | `umt5` | ✅ | N/A | |
 | `SeamlessM4TForConditionalGeneration` | `seamless_m4t` | ✅ | N/A | Speech + text |
-| `WhisperForConditionalGeneration` | `whisper` | ✅ | N/A | Speech‑to‑text |
+| `WhisperForConditionalGeneration` | `whisper` | ✅ | N/A | Speech‑to‑text; routed to Speech Seq2Seq |
 
 ---
 
 ## Speech Seq2Seq
+
+Audio input, generated text output. The chat endpoint cannot supply audio — use `POST /v1/chat/execute` with `{"audio": <path>}`.
 
 | HF Architecture Class | `model_type` | FullRAM | LayerStream | Notes |
 |---|---|---|---|---|
@@ -160,6 +175,12 @@ All architectures auto‑detected via suffix `*ForCausalLM` / `*LMHeadModel`. Fu
 ---
 
 ## Vision2Seq (multimodal)
+
+Image input, generated text output. `vision2seq` loads via
+`AutoModelForImageTextToText` (transformers 5) / `AutoModelForVision2Seq`
+(transformers 4). Models whose arch ends in `ForCausalLM` but carry a vision
+tower (LLaVA‑style) are routed to `causal_lm`, which is the same loader for
+text‑only use.
 
 | HF Architecture Class | `model_type` | FullRAM | LayerStream | Notes |
 |---|---|---|---|---|
@@ -173,6 +194,9 @@ All architectures auto‑detected via suffix `*ForCausalLM` / `*LMHeadModel`. Fu
 ---
 
 ## Image Classification
+
+Image in, `{label, score}` predictions out. Send via
+`POST /v1/chat/execute` with `{"image": <path or URL>}`.
 
 | HF Architecture Class | `model_type` | FullRAM | LayerStream | Notes |
 |---|---|---|---|---|
@@ -189,6 +213,9 @@ All architectures auto‑detected via suffix `*ForCausalLM` / `*LMHeadModel`. Fu
 
 ## Object Detection
 
+Image in, detection logits out (reported as prediction scores; decoding boxes
+is not implemented).
+
 | HF Architecture Class | `model_type` | FullRAM | LayerStream | Notes |
 |---|---|---|---|---|
 | `DetrForObjectDetection` | `detr` | ✅ | N/A | |
@@ -196,16 +223,58 @@ All architectures auto‑detected via suffix `*ForCausalLM` / `*LMHeadModel`. Fu
 
 ---
 
+## Everything else
+
+Any other task the resolver can name follows the transformers naming
+convention: `sequence_classification` → `AutoModelForSequenceClassification`,
+`semantic_segmentation` → `AutoModelForSemanticSegmentation`, and so on. An
+unrecognised category falls back to `AutoModel`. All run a forward pass and
+report top‑5 `{label, score}` predictions.
+
+| Task | Auto class |
+|---|---|
+| `sequence_classification` | `AutoModelForSequenceClassification` |
+| `token_classification` | `AutoModelForTokenClassification` |
+| `question_answering` | `AutoModelForQuestionAnswering` |
+| `multiple_choice` | `AutoModelForMultipleChoice` |
+| `next_sentence` | `AutoModelForNextSentencePrediction` |
+| `pretraining` | `AutoModelForPreTraining` |
+| `ctc` | `AutoModelForCTC` |
+| `audio_classification` | `AutoModelForAudioClassification` |
+| `audio_frame_classification` | `AutoModelForAudioFrameClassification` |
+| `audio_xvector` | `AutoModelForAudioXVector` |
+| `audio_tokenization` | `AutoModelForAudioTokenization` |
+| `table_qa` | `AutoModelForTableQuestionAnswering` |
+| `document_qa` | `AutoModelForDocumentQuestionAnswering` |
+| `visual_qa` | `AutoModelForVisualQuestionAnswering` |
+| `semantic_segmentation` | `AutoModelForSemanticSegmentation` |
+| `instance_segmentation` | `AutoModelForInstanceSegmentation` |
+| `image_segmentation` | `AutoModelForImageSegmentation` |
+| `zero_shot_object_detection` | `AutoModelForZeroShotObjectDetection` |
+| `zero_shot_image_classification` | `AutoModelForZeroShotImageClassification` |
+| `depth_estimation` | `AutoModelForDepthEstimation` |
+| `masked_image_modeling` | `AutoModelForMaskedImageModeling` |
+| `image_to_image` | `AutoModelForImageToImage` |
+| `video_classification` | `AutoModelForVideoClassification` |
+| `text_to_spectrogram` | `AutoModelForTextToSpectrogram` |
+| `text_to_waveform` | `AutoModelForTextToWaveform` |
+| `text_encoding` | `AutoModelForTextEncoding` |
+
+---
+
 ## FAQ
 
 **Q: How does detection actually work?**  
-A: `app/core/task_resolver.py` reads `config.json`: (1) architecture suffix match (any `*ForCausalLM` → `CAUSAL_LM`, etc.), (2) `model_type` heuristics, (3) default `CAUSAL_LM` for raw GGUF.
+A: `app/core/task_resolver.py` reads `config.json`: (1) architecture suffix match (any `*ForCausalLM` → `causal_lm`, etc.), (2) `model_type` heuristics, (3) `causal_lm` default for raw GGUF or an unrecognised config.
 
 **Q: My architecture isn't listed — will it work?**  
-A: Probably! If its class name ends with `ForCausalLM`, `ForMaskedLM`, `ForSequenceClassification`, etc., the suffix match in `app/core/task_resolver.py` catches it automatically.
+A: Yes. An unknown `architectures[]` entry falls back to `causal_lm` (loadable with `AutoModelForCausalLM`), and any unknown task category resolves through the `AutoModelFor<Task>` naming convention, then `AutoModel`.
+
+**Q: How do I run a non‑generative model?**  
+A: `POST /v1/chat/execute` with `{"prompt": "..."}` for text, or `{"image": ...}` / `{"audio": ...}` for image and audio tasks. The response carries a `predictions` list of `{label, score}` pairs. Chat‑completions requests work too: the forward pass result arrives as a single message.
 
 **Q: What does "LayerStream: ⚠️" mean?**  
-A: The architecture is not yet tested with LayerStream's manual layer‑loading loop. Non‑standard layer internals (SSM, MoE hierachies, ALiBi, custom norms) may need minor `layer_executor.py` adjustments. These generally work but haven't been validated.
+A: The architecture loads and runs, but LayerStream's manual layer-by-layer loop hasn't been validated for that family. Non‑standard layer internals (SSM, MoE hierarchies, ALiBi, custom norms) may need minor `layer_executor.py` adjustments.
 
 **Q: Can I add a missing entry?**  
-A: Yes. (1) Extend the mapping in `app/core/task_resolver.py`. (2) Update this doc.
+A: (1) Extend the mapping in `app/core/task_resolver.py`. (2) Add the class to `_CLASS_NAMES` in `app/core/task_router.py` if it doesn't follow the naming convention. (3) Add a row to `tests/test_arch_compatibility.py`. (4) Update this doc.

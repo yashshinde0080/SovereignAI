@@ -62,10 +62,11 @@ def _make_factory(monkeypatch, suggestion):
 
 
 def _model_dir(tmp_path):
-    """Minimal HF-style dir: config.json present, no weights needed."""
+    """Minimal HF-style dir: config.json + a weight file, nothing loads it."""
     d = tmp_path / "model"
     d.mkdir(exist_ok=True)
     (d / "config.json").write_text("{}")
+    (d / "model.safetensors").write_bytes(b"")
     return d
 
 
@@ -73,6 +74,7 @@ def _model_dir(tmp_path):
 
 def test_auto_mode_uses_memory_manager_suggestion(monkeypatch, tmp_path):
     factory, mm = _make_factory(monkeypatch, "layerstream")
+    _model_dir(tmp_path)
     metadata = {"size_gb": 0.5}
 
     engine = asyncio.run(factory.create_engine(
@@ -86,6 +88,7 @@ def test_auto_mode_uses_memory_manager_suggestion(monkeypatch, tmp_path):
 def test_auto_mode_forces_fullram_for_non_generative(monkeypatch, tmp_path):
     """LayerStream only supports generative tasks; anything else → fullram."""
     factory, _ = _make_factory(monkeypatch, "layerstream")
+    _model_dir(tmp_path)
 
     from app.core.task_resolver import TaskResolver
     monkeypatch.setattr(
@@ -100,6 +103,7 @@ def test_auto_mode_forces_fullram_for_non_generative(monkeypatch, tmp_path):
 
 def test_auto_mode_insufficient_raises(monkeypatch, tmp_path):
     factory, _ = _make_factory(monkeypatch, "insufficient")
+    _model_dir(tmp_path)
 
     with pytest.raises(RuntimeError, match="Insufficient memory"):
         asyncio.run(factory.create_engine(str(tmp_path / "model"), mode="auto"))
@@ -107,6 +111,7 @@ def test_auto_mode_insufficient_raises(monkeypatch, tmp_path):
 
 def test_unknown_mode_raises(monkeypatch, tmp_path):
     factory, _ = _make_factory(monkeypatch, "fullram")
+    _model_dir(tmp_path)
 
     with pytest.raises(ValueError, match="Unknown mode"):
         asyncio.run(factory.create_engine(str(tmp_path / "model"), mode="bogus"))

@@ -3,9 +3,26 @@ from typing import Dict, Any, List
 from transformers import AutoConfig
 from app.config import settings
 
+
+# model_type families that are masked (bidirectional) LM even though their
+# architecture class ends in "LMHeadModel".
+_MASKED_FAMILIES = ("bert", "roberta", "albert", "deberta", "flaubert",
+                    "distilbert", "camembert", "electra", "xlm", "rembert",
+                    "funnel", "longformer", "big_bird", "modernbert", "mpnet",
+                    "mobilebert", "squeezebert", "layoutlm", "canine",
+                    "nystromformer", "reformer")
+
+# Causal families used only when config.json carries no architectures[] at all.
+_CAUSAL_FAMILIES = ("gpt", "llama", "qwen", "mistral", "mixtral", "gemma",
+                    "phi", "falcon", "deepseek", "olmo", "granite", "minicpm",
+                    "starcoder", "stablelm", "bloom", "opt", "cohere", "rwkv",
+                    "mamba", "jamba", "nemotron", "persimmon", "glm", "smollm",
+                    "internlm", "exaone", "solar", "dbrx", "arcee", "helium")
+
+
 class TaskResolver:
     """Resolves task capabilities from HuggingFace config"""
-    
+
     @staticmethod
     def resolve(model_path: str) -> Dict[str, Any]:
         """Inspect model config and determine task descriptors"""
@@ -24,32 +41,41 @@ class TaskResolver:
                     "input_modality": "text",
                     "is_generative": True
                 }
-                
+
         architectures: List[str] = getattr(config, "architectures", [])
         model_type: str = getattr(config, "model_type", "").lower()
         is_encoder_decoder: bool = getattr(config, "is_encoder_decoder", False)
-        
+
         # Default assumptions
         task_category = "unknown"
         input_modality = "text"
         is_generative = False
-        
+
+        def is_masked_family() -> bool:
+            return any(fam in model_type for fam in _MASKED_FAMILIES)
+
         # Mapping common architecture suffixes
         if not architectures:
-             # Fallback if architectures is empty
-             if "gpt" in model_type or "llama" in model_type or "qwen" in model_type:
+             # Fallback if architectures is empty — infer from model_type
+             if is_masked_family():
+                 task_category = "masked_lm"
+             elif any(fam in model_type for fam in _CAUSAL_FAMILIES):
                  task_category = "causal_lm"
                  is_generative = True
-             elif "bert" in model_type:
-                 task_category = "masked_lm"
         else:
             arch = architectures[0].lower()
-            
+
             # Generative language modeling
             if "causallm" in arch:
                 task_category = "causal_lm"
                 is_generative = True
-            elif "seq2seqlm" in arch or "conditionalgeneration" in arch:
+            elif "speechseq2seq" in arch or "whisper" in model_type:
+                # Checked before the generic conditional-generation rule:
+                # speech models are encoder-decoder with an audio input.
+                task_category = "speech_seq2seq"
+                input_modality = "audio"
+                is_generative = True
+            elif "seq2seqlm" in arch or "conditionalgeneration" in arch or "mtmodel" in arch:
                 # Decoder-only models (Qwen3.5, etc.) use ForConditionalGeneration
                 # in their arch name but are NOT encoder-decoder — route them to
                 # causal_lm so they load via AutoModelForCausalLM, not Seq2Seq.
@@ -58,9 +84,19 @@ class TaskResolver:
                 else:
                     task_category = "causal_lm"
                 is_generative = True
+            elif "lmheadmodel" in arch or "modelwithlmhead" in arch:
+                # GPT2LMHeadModel, FlaubertWithLMHeadModel, ...
+                if is_masked_family():
+                    task_category = "masked_lm"
+                elif is_encoder_decoder:
+                    task_category = "seq2seq_lm"
+                    is_generative = True
+                else:
+                    task_category = "causal_lm"
+                    is_generative = True
             elif "maskedlm" in arch:
                 task_category = "masked_lm"
-            
+
             # Classification
             elif "sequenceclassification" in arch:
                 task_category = "sequence_classification"
@@ -76,7 +112,12 @@ class TaskResolver:
                 task_category = "audio_frame_classification"
             elif "audioxvector" in arch:
                 task_category = "audio_xvector"
-                
+            elif "audiotokenization" in arch:
+                task_category = "audio_tokenization"
+                input_modality = "audio"
+            elif "time series" in arch or "timesseries" in arch:
+                task_category = "time_series_prediction"
+
             # Question Answering
             elif "questionanswering" in arch:
                 task_category = "question_answering"
@@ -87,7 +128,7 @@ class TaskResolver:
             elif "visualquestionanswering" in arch:
                 task_category = "visual_qa"
                 input_modality = "multimodal"
-                
+
             # Vision tasks
             elif "imageclassification" in arch:
                 task_category = "image_classification"
@@ -97,6 +138,9 @@ class TaskResolver:
                 input_modality = "image"
             elif "zeroshotobjectdetection" in arch:
                 task_category = "zero_shot_object_detection"
+                input_modality = "image"
+            elif "zeroshotimageclassification" in arch:
+                task_category = "zero_shot_image_classification"
                 input_modality = "image"
             elif "imagesegmentation" in arch:
                 task_category = "image_segmentation"
@@ -116,11 +160,15 @@ class TaskResolver:
             elif "imagetoimage" in arch:
                 task_category = "image_to_image"
                 input_modality = "image"
-            elif "vision2seq" in arch or "llava" in model_type:
+            elif "visionencoderdecoder" in arch:
                 task_category = "vision2seq"
                 input_modality = "multimodal"
                 is_generative = True
-                
+            elif "vision2seq" in arch or "imagetexttotext" in arch or "llava" in model_type:
+                task_category = "vision2seq"
+                input_modality = "multimodal"
+                is_generative = True
+
             # Audio tasks
             elif "audioclassification" in arch:
                 task_category = "audio_classification"
@@ -136,14 +184,14 @@ class TaskResolver:
                 task_category = "text_to_spectrogram"
             elif "texttowaveform" in arch:
                 task_category = "text_to_waveform"
-            
+
             # Embeddings and Encodings
             elif "pretraining" in arch:
                 task_category = "pretraining"
             elif "model" in arch and not is_generative and task_category == "unknown":
                  # generic bare models (Backbone-only)
                  task_category = "text_encoding"
-                 
+
         # Additional heuristics: check for multimodal configs — only when
         # the architecture check above didn't already match a known task.
         # Without this guard, models like Qwen3.5 (text-only causal LM with
@@ -152,12 +200,20 @@ class TaskResolver:
             task_category = "vision2seq"
             input_modality = "multimodal"
             is_generative = True
-            
+
         # Additional heuristics
         elif is_encoder_decoder and task_category == "unknown":
             task_category = "seq2seq_lm"
             is_generative = True
-            
+
+        # Last resort: the config has a recognised model_type but an
+        # architectures[] we don't match (custom/remote-code classes). Every
+        # generative HF release lands here as a causal LM, which is also what
+        # the GGUF default assumes.
+        if task_category == "unknown":
+            task_category = "causal_lm"
+            is_generative = True
+
         return {
             "model_path": model_path,
             "architectures": architectures,

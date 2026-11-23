@@ -482,31 +482,44 @@ async def _stream_frames(
         return frame
 
     try:
-        async for chunk in engine.generate_stream(
-            input_data=prompt,
-            max_tokens=sampling["max_tokens"],
-            temperature=sampling["temperature"],
-            top_p=sampling["top_p"]
-        ):
-            if http_request is not None and await http_request.is_disconnected():
-                return
-            token = chunk.get("token", "")
-            finish = chunk.get("finish_reason")
-            if not token and finish is None:
-                continue
+        # Non-generative models (masked LM, classification, QA, vision, audio)
+        # have no token stream — run the forward pass and emit one frame so a
+        # streaming chat request still gets its answer.
+        meta = getattr(engine, "task_metadata", None) or {}
+        if meta and not meta.get("is_generative", True):
+            result = await engine.generate(
+                input_data=prompt,
+                max_tokens=sampling["max_tokens"],
+                temperature=sampling["temperature"],
+                top_p=sampling["top_p"],
+            )
+            yield _emit(str(result.get("output", "")), "stop")
+        else:
+            async for chunk in engine.generate_stream(
+                input_data=prompt,
+                max_tokens=sampling["max_tokens"],
+                temperature=sampling["temperature"],
+                top_p=sampling["top_p"]
+            ):
+                if http_request is not None and await http_request.is_disconnected():
+                    return
+                token = chunk.get("token", "")
+                finish = chunk.get("finish_reason")
+                if not token and finish is None:
+                    continue
 
-            pending.append(token)
-            pending_chars += len(token)
-            if pending_chars >= BATCH_CHARS:
-                frame = _take_pending()
-                if frame:
-                    yield frame
+                pending.append(token)
+                pending_chars += len(token)
+                if pending_chars >= BATCH_CHARS:
+                    frame = _take_pending()
+                    if frame:
+                        yield frame
 
-            if finish is not None:
-                frame = _take_pending()
-                if frame:
-                    yield frame
-                yield _emit("", finish)
+                if finish is not None:
+                    frame = _take_pending()
+                    if frame:
+                        yield frame
+                    yield _emit("", finish)
     except Exception as e:
         logger.error("Stream generation failed: %s", e)
         frame = _take_pending()

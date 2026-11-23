@@ -202,6 +202,11 @@ async def load_model(request: Request, load_request: LoadRequest):
         raise HTTPException(status_code=507, detail=f"Insufficient memory: {e}")
     except RuntimeError as e:
         msg = str(e)
+        # Model files can't run here (unfinished download, format this install
+        # can't read) — the user must pick or re-download a model, not retry.
+        from app.core.engine_factory import ModelUnavailableError
+        if isinstance(e, ModelUnavailableError):
+            raise HTTPException(status_code=422, detail=msg)
         # Unsupported arch/format is a client-side model choice issue, not a server crash
         if "not supported" in msg.lower() or "architecture" in msg.lower():
             raise HTTPException(status_code=422, detail=msg)

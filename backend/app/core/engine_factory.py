@@ -1,4 +1,5 @@
 """Engine Factory"""
+import logging
 from typing import Dict, Any, Optional
 from pathlib import Path
 import json
@@ -8,6 +9,93 @@ from app.core.memory_manager import MemoryManager
 from app.engines.base import BaseEngine
 from app.engines.fullram.executor import FullRAMEngine
 from app.engines.layerstream.executor import LayerStreamEngine
+
+logger = logging.getLogger(__name__)
+
+
+class ModelUnavailableError(RuntimeError):
+    """The model's files can't run on this install — not a server crash."""
+
+
+def _weight_files(path: Path) -> list:
+    """Weight files an engine can actually read from ``path``."""
+    if path.is_file():
+        return [path]
+    if not path.is_dir():
+        return []
+    patterns = ("*.safetensors", "*.safetensors.enc", "*.bin",
+                "*.gguf", "*.gguf.enc", "*.pt", "*.pth")
+    found = []
+    for pattern in patterns:
+        found.extend(path.glob(pattern))
+    return found
+
+
+def _is_gguf(p: Path) -> bool:
+    return p.name.endswith((".gguf", ".gguf.enc"))
+
+
+def _transformers_reads_checkpoint(folder: Path) -> bool:
+    """Does the installed transformers know this checkpoint's ``model_type``?
+
+    Decides whether the HF weights beside a GGUF are a real alternative or a
+    dead end. transformers without the family (e.g. 4.45.2 vs a ``qwen3_5``
+    checkpoint) fails on load with "does not recognize this architecture".
+    """
+    try:
+        model_type = json.loads(
+            (folder / "config.json").read_text(encoding="utf-8")
+        ).get("model_type", "")
+    except (OSError, ValueError):
+        return False
+    if not model_type:
+        return False
+    from transformers import CONFIG_MAPPING
+    return model_type in CONFIG_MAPPING
+
+
+def resolve_loadable_path(model_path: str) -> str:
+    """Pick what we should actually load, or raise if there is nothing.
+
+    A model folder can hold a GGUF (the registry path may point straight at it)
+    plus a complete HF checkpoint. Either backend may be the only one that
+    works: a GGUF arch can be missing from transformers (Qwen3.5's ``qwen35``)
+    while llama.cpp reads it, or the HF checkpoint can use a family this
+    install's transformers predates. Whichever the local install can run wins.
+
+    A half-finished download has no weights at all — reported as an unavailable
+    model so the API answers 422, not 500.
+    """
+    path = Path(model_path)
+    weights = _weight_files(path)
+    if not weights:
+        raise ModelUnavailableError(
+            f"'{path.name}' has no model weights on disk (no .safetensors, .bin "
+            "or .gguf). The download probably didn't finish — re-download it "
+            "from Models."
+        )
+
+    folder = path.parent if path.is_file() else path
+    # Look in the folder, not just at ``weights``: a registry path points at
+    # one file, and what matters is everything beside it.
+    folder_weights = _weight_files(folder)
+    gguf = [p for p in folder_weights if _is_gguf(p)]
+    hf_weights = [p for p in folder_weights if not _is_gguf(p)]
+    if gguf and hf_weights and not _transformers_reads_checkpoint(folder):
+        logger.info(
+            "LOAD: transformers can't read %s; using the GGUF %s instead",
+            folder.name,
+            gguf[0].name,
+        )
+        return str(gguf[0])
+    if hf_weights:
+        if path.is_file():
+            logger.info(
+                "LOAD: %s has an HF checkpoint beside it; using that instead",
+                path.name,
+            )
+        return str(folder)
+    return str(gguf[0]) if gguf else str(folder)
 
 
 class EngineFactory:
@@ -55,6 +143,11 @@ class EngineFactory:
             )
 
         model_path = Path(model_path)
+        # Nothing loadable on disk (unfinished download) → clear error, or a
+        # GGUF the installed runtime can't read while a complete HF checkpoint
+        # sits next to it → load that instead. Resolved first so the size and
+        # task-resolution branches below see the path we'll actually load.
+        model_path = Path(resolve_loadable_path(str(model_path)))
         engine_model_path_str = str(model_path)
 
         # Use size_gb from registry metadata when available — avoids an O(n)

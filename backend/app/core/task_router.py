@@ -1,65 +1,94 @@
 """Task Router for Unified Execution"""
-from typing import Dict, Any, Type
+import asyncio
+from typing import Any, Dict, Tuple, Type
 
-from transformers import (
-    AutoModelForCausalLM,
-    AutoModelForSeq2SeqLM,
-)
 import torch
+import transformers
+
+
+# Every task category TaskResolver can emit, mapped to the transformers
+# AutoModel class that loads it. Irregular names are listed explicitly; the
+# rest resolve through the naming convention
+# ("image_classification" -> "AutoModelForImageClassification"), so a new
+# category that follows the convention needs no entry here.
+_CLASS_NAMES: Dict[str, Tuple[str, ...]] = {
+    "causal_lm": ("AutoModelForCausalLM",),
+    "seq2seq_lm": ("AutoModelForSeq2SeqLM",),
+    "masked_lm": ("AutoModelForMaskedLM",),
+    "pretraining": ("AutoModelForPreTraining",),
+    "ctc": ("AutoModelForCTC",),
+    "next_sentence": ("AutoModelForNextSentencePrediction",),
+    "table_qa": ("AutoModelForTableQuestionAnswering",),
+    "document_qa": ("AutoModelForDocumentQuestionAnswering",),
+    "visual_qa": ("AutoModelForVisualQuestionAnswering",),
+    "audio_xvector": ("AutoModelForAudioXVector",),
+    "speech_seq2seq": ("AutoModelForSpeechSeq2Seq",),
+    "text_encoding": ("AutoModelForTextEncoding", "AutoModel"),
+    # transformers 5 renamed the vision-language auto class; 4.x keeps the old
+    # name. First name present wins, AutoModel is the last resort.
+    "vision2seq": (
+        "AutoModelForImageTextToText",
+        "AutoModelForVision2Seq",
+        "AutoModel",
+    ),
+    "unknown": ("AutoModelForCausalLM", "AutoModel"),
+}
 
 
 class TaskRouter:
-    """Routes execution based on detected task category.
+    """Routes loading and execution based on the detected task category.
 
-    Only the generative tasks the engines can actually run end-to-end are
-    mapped (causal_lm, seq2seq_lm). Anything else fails loudly instead of
-    silently producing garbage — unknown configs never fall back to a default
-    class or a default task.
+    Generative tasks (causal_lm, seq2seq_lm) run ``model.generate``. Every
+    other task runs one forward pass and is reported as predictions.
     """
 
-    TASK_CLASS_MAP = {
-        # Generative — the only tasks executed end-to-end today
-        "causal_lm": AutoModelForCausalLM,
-        "seq2seq_lm": AutoModelForSeq2SeqLM,
-        # Vision-language models (LLaVA, Qwen-VL, etc.) load via AutoModelForCausalLM
-        # for text inference; FullRAMEngine handles processor/vision loading separately.
-        "vision2seq": AutoModelForCausalLM,
-    }
+    @classmethod
+    def _candidate_names(cls, task_type: str) -> Tuple[str, ...]:
+        if task_type in _CLASS_NAMES:
+            return _CLASS_NAMES[task_type]
+        conventional = "AutoModelFor" + "".join(
+            part.capitalize() for part in task_type.split("_") if part
+        )
+        return (conventional, "AutoModel")
 
     @classmethod
     def get_model_class(cls, task_type: str) -> Type:
         """Get appropriate AutoModel* class for the task"""
-        if task_type not in cls.TASK_CLASS_MAP:
-            raise ValueError(
-                f"Task type '{task_type}' is not supported by any engine. "
-                "SovereignAI executes generative (causal_lm / seq2seq_lm) "
-                "models only; use a chat/instruct model."
-            )
-        return cls.TASK_CLASS_MAP[task_type]
+        names = cls._candidate_names(task_type)
+        for name in names:
+            found = getattr(transformers, name, None)
+            if found is not None:
+                return found
+        raise ValueError(
+            f"Task type '{task_type}' has no matching transformers AutoModel "
+            f"class (tried: {', '.join(names)})."
+        )
 
     @staticmethod
     def _to_device(inputs, device):
         return {k: v.to(device) for k, v in inputs.items() if isinstance(v, torch.Tensor)}
 
     @classmethod
-    async def execute(cls, model: Any, task_metadata: Dict[str, Any], inputs: Dict[str, Any], device: str) -> Dict[str, Any]:
-        """Routes execution correctly. Receives processed inputs."""
-        import asyncio
-        task_type = task_metadata.get("task_type", "unknown")
+    async def execute(
+        cls,
+        model: Any,
+        task_metadata: Dict[str, Any],
+        inputs: Dict[str, Any],
+        device: str,
+    ) -> Dict[str, Any]:
+        """Routes execution correctly. Receives processed inputs.
+
+        Returns ``{"output": ..., "kind": "ids" | "forward"}`` — the engine
+        shapes the result for its response.
+        """
         is_generative = task_metadata.get("is_generative", False)
 
         def _run():
-            if not is_generative:
-                raise ValueError(
-                    f"Task type '{task_type}' is not supported end-to-end. "
-                    "Only generative (causal_lm / seq2seq_lm) models are executable."
-                )
-            # Pop generation kwargs if passed (max_tokens, temperature, etc)
             gen_kwargs = inputs.pop("generation_kwargs", {})
             device_inputs = cls._to_device(inputs, device)
-
             with torch.no_grad():
-                output_ids = model.generate(**device_inputs, **gen_kwargs)
-            return {"output": output_ids}
+                if is_generative:
+                    return {"output": model.generate(**device_inputs, **gen_kwargs), "kind": "ids"}
+                return {"output": model(**device_inputs), "kind": "forward"}
 
         return await asyncio.to_thread(_run)

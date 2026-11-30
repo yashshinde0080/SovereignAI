@@ -1,5 +1,6 @@
 """FullRAM Execution Engine"""
 import asyncio
+import json
 import time
 import os
 import logging
@@ -8,7 +9,10 @@ from typing import Dict, Any, AsyncGenerator, Optional
 logger = logging.getLogger(__name__)
 
 import torch
-from transformers import AutoProcessor, AutoTokenizer, TextIteratorStreamer, AutoImageProcessor
+from transformers import (
+    AutoProcessor, AutoTokenizer,
+    TextIteratorStreamer, AutoImageProcessor, GenerationConfig,
+)
 from threading import Thread
 import psutil
 
@@ -125,6 +129,24 @@ class FullRAMEngine(BaseEngine):
                      self.tokenizer = AutoTokenizer.from_pretrained(tok_dir, **tok_kwargs)
                      if not self.tokenizer.pad_token:
                          self.tokenizer.pad_token = self.tokenizer.eos_token
+                     # GGUF tokenizers often carry a bogus EOS id (or none), so
+                     # generation never stops — the "hii ... hii ..." loop. Force
+                     # a real stop set: tokenizer eos + the ChatML end marker.
+                     try:
+                         _ids = []
+                         if self.tokenizer.eos_token_id is not None:
+                             _ids.append(int(self.tokenizer.eos_token_id))
+                         _imend = self.tokenizer.convert_tokens_to_ids(
+                             "<" + "|im_end" + "|>")
+                         if isinstance(_imend, int) and _imend >= 0:
+                             _ids.append(_imend)
+                         if _ids:
+                             _cfg = GenerationConfig.from_model_config(self.model.config)
+                             _cfg.eos_token_id = sorted(set(_ids))
+                             _cfg.pad_token_id = self.tokenizer.pad_token_id
+                             self.model.generation_config = _cfg
+                     except Exception as ge:
+                         logger.debug("generation_config eos fixup skipped: %s", ge)
                 except Exception as e:
                      logger.warning("Failed loading tokenizer from repo natively: %s", e)
                      # Model loaded but tokenizer didn't — generate() will fail
@@ -158,7 +180,10 @@ class FullRAMEngine(BaseEngine):
         except Exception as e:
             self.loaded = False
             msg = str(e)
-            if "not supported yet" in msg:
+            # llama.cpp is GGUF's native runtime: if the transformers GGUF
+            # bridge can't read it (unknown arch such as qwen35, IQ2_BN, ...)
+            # hand the file to llama.cpp / ik_llama.cpp instead of failing.
+            if self.model_path.endswith(".gguf") or "not supported yet" in msg:
                 # Check if this is an ik_llama.cpp-only model (IQ2_BN, etc.)
                 basename = os.path.basename(self.model_path).lower()
                 is_ik_only = any(tag in basename for tag in ("iq2_bn", "iq2_bnr4", "iq2_bn_r4"))
@@ -269,20 +294,33 @@ class FullRAMEngine(BaseEngine):
         # 1. Process inputs dynamically
         processed_inputs = {}
         prompt_tokens = 0
-        
+
+        # Chat API hands local engines a rendered prompt string; /execute hands
+        # a dict. Task-specific dict fields (question, image, audio) can only be
+        # read when the caller actually sent a dict.
+        fields = input_data if isinstance(input_data, dict) else {}
+
         # Determine modality-based input processing
         if task_type == "question_answering":
-             prompt = input_data.get("question", "")
-             context = input_data.get("context", "")
+             prompt = fields.get("question") or (input_data if isinstance(input_data, str) else "")
+             context = fields.get("context", "")
              processed_inputs = self.tokenizer(prompt, context, return_tensors="pt")
              prompt_tokens = processed_inputs.input_ids.shape[1]
              
         elif modality == "image":
-             image = input_data.get("image")
+             image = fields.get("image")
+             if image is None:
+                 raise RuntimeError(
+                     "This model needs an image input: POST /v1/chat/execute with {\"image\": <path or URL>}."
+                 )
              processed_inputs = self.processor(images=image, return_tensors="pt")
              
         elif modality == "audio":
-             audio = input_data.get("audio")
+             audio = fields.get("audio")
+             if audio is None:
+                 raise RuntimeError(
+                     "This model needs an audio input: POST /v1/chat/execute with {\"audio\": <path>}."
+                 )
              processed_inputs = self.processor(audio=audio, return_tensors="pt")
              
         elif modality == "multimodal":
@@ -296,11 +334,11 @@ class FullRAMEngine(BaseEngine):
                      prompt = str(input_data)
                  image = None
              else:
-                 image = input_data.get("image")
+                 image = fields.get("image")
                  if "messages" in input_data and self.tokenizer:
                      prompt = self.tokenizer.apply_chat_template(input_data["messages"], tokenize=False, add_generation_prompt=True)
                  else:
-                     prompt = input_data.get("prompt", "")
+                     prompt = fields.get("prompt", "")
              
              if image is not None and self.processor:
                  processed_inputs = self.processor(text=prompt, images=image, return_tensors="pt")
@@ -330,15 +368,22 @@ class FullRAMEngine(BaseEngine):
              max_tokens = kwargs.get("max_tokens", 512)
              temperature = kwargs.get("temperature", 0.7)
              top_p = kwargs.get("top_p", 0.9)
-             
+
              gen_kwargs = {
                  "max_new_tokens": max_tokens,
                  "temperature": temperature if temperature > 0 else 1.0,
                  "do_sample": temperature > 0,
-                 "top_p": top_p
+                 "top_p": top_p,
+                 "repetition_penalty": kwargs.get("repetition_penalty", 1.1)
              }
              if self.tokenizer and self.tokenizer.eos_token_id is not None:
-                  gen_kwargs["pad_token_id"] = self.tokenizer.eos_token_id
+                 # Load-time generation_config may hold a wider stop set
+                 # (tokenizer eos + im_end); only fall back to the bare
+                 # tokenizer eos when it has none.
+                 gc_eos = getattr(getattr(self.model, "generation_config", None), "eos_token_id", None)
+                 if not gc_eos:
+                     gen_kwargs["eos_token_id"] = self.tokenizer.eos_token_id
+                 gen_kwargs["pad_token_id"] = self.tokenizer.eos_token_id
              processed_inputs["generation_kwargs"] = gen_kwargs
 
         # 2. Route Execution via TaskRouter for unified logic
@@ -348,9 +393,13 @@ class FullRAMEngine(BaseEngine):
             inputs=processed_inputs,
             device=self.device
         )
-        
-        # 3. Process output (generative only — TaskRouter.execute raises for
-        # any other task, so the QA/masked_lm decode branches are gone).
+
+        # Non-generative tasks (masked LM, classification, QA, vision, audio,
+        # embeddings) run a single forward pass and report predictions.
+        if result.get("kind") == "forward":
+            return self._format_forward(result.get("output"), task_type, start_time)
+
+        # 3. Process output (generative).
         output_res = result.get("output")
         confidence = result.get("confidence", 1.0)
         completion_tokens = 0
@@ -393,6 +442,57 @@ class FullRAMEngine(BaseEngine):
             }
         }
     
+    def _format_forward(self, output, task_type: str, start_time: float) -> Dict[str, Any]:
+        """Shape a single forward pass into the unified response envelope.
+
+        Reports top-k index/score pairs from whatever tensor the head
+        produced — logits for classification/masked LM, start/end logits for
+        extractive QA, hidden states for embeddings. No task-specific
+        interpretation beyond that, so any head works.
+        """
+        predictions = []
+        tensor = getattr(output, "logits", None)
+        if tensor is None and isinstance(output, dict) and output:
+            first = next(iter(output.values()))
+            tensor = first if torch.is_tensor(first) else None
+        if tensor is None:
+            for attr in ("start_logits", "end_logits", "last_hidden_state",
+                         "pooler_output", "embeddings"):
+                candidate = getattr(output, attr, None)
+                if torch.is_tensor(candidate):
+                    tensor = candidate
+                    break
+        if torch.is_tensor(tensor):
+            flat = tensor.detach().float().reshape(-1, tensor.shape[-1])
+            if flat.shape[-1] > 1:
+                scores, indices = flat[-1].topk(min(5, flat.shape[-1]))
+                predictions = [
+                    {"label": str(int(i)), "score": round(float(s), 6)}
+                    for i, s in zip(indices.tolist(), scores.tolist())
+                ]
+            else:
+                predictions = [{"label": "score", "score": round(float(flat[-1, 0]), 6)}]
+
+        elapsed = time.perf_counter() - start_time
+        return {
+            "model_name": os.path.basename(self.model_path),
+            "task_type": task_type,
+            "mode": self.mode,
+            "input": "provided inputs",
+            # Chat clients render "output" as text; /execute keeps the
+            # structured "predictions" list alongside it.
+            "output": json.dumps(predictions),
+            "finish_reason": "stop",
+            "confidence": f"{predictions[0]['score']:.4f}" if predictions else "0.0000",
+            "predictions": predictions,
+            "message": None,
+            "metadata": {
+                "ram_usage": f"{self.get_memory_usage()['ram_used_gb']:.2f}GB",
+                "latency": f"{elapsed:.3f}s",
+                "tokens_generated": "0"
+            }
+        }
+
     async def generate_stream(self, input_data: Any, **kwargs) -> AsyncGenerator[Dict[str, Any], None]:
         """Streaming endpoint for generative models"""
         if not self.task_metadata.get("is_generative"):
@@ -459,22 +559,43 @@ class FullRAMEngine(BaseEngine):
             "max_new_tokens": max_tokens,
             "temperature": temperature if temperature > 0 else 1.0,
             "do_sample": temperature > 0,
-            "top_p": top_p
+            "top_p": top_p,
+            "repetition_penalty": kwargs.get("repetition_penalty", 1.1)
         }
 
-        
         if self.tokenizer and self.tokenizer.eos_token_id is not None:
-             gen_kwargs["pad_token_id"] = self.tokenizer.eos_token_id
+            # See generate(): preserve the load-time stop set when present.
+            gc_eos = getattr(getattr(self.model, "generation_config", None), "eos_token_id", None)
+            if not gc_eos:
+                gen_kwargs["eos_token_id"] = self.tokenizer.eos_token_id
+            gen_kwargs["pad_token_id"] = self.tokenizer.eos_token_id
 
-        # 3. Run generation in thread
-        thread = Thread(target=self.model.generate, kwargs=gen_kwargs)
+        # 3. Run generation in a thread that ALWAYS closes the streamer.
+        # An unclosed TextIteratorStreamer blocked the token loop forever on
+        # any generate() error — the SSE never reached [DONE] and the UI sat
+        # on "Stop"/typing dots.
+        gen_error = []
+
+        def _run():
+            try:
+                self.model.generate(**gen_kwargs)
+            except Exception as e:
+                gen_error.append(e)
+                streamer.end()
+
+        thread = Thread(target=_run, daemon=True)
         thread.start()
 
         # 4. Yield tokens
         for new_text in streamer:
             yield {"token": new_text, "finish_reason": None}
-            
-        yield {"token": "", "finish_reason": "stop"}
+
+        thread.join(timeout=5)
+        if gen_error:
+            logger.error("FullRAM streamed generation failed: %s", gen_error[0])
+            yield {"token": "", "finish_reason": "error"}
+        else:
+            yield {"token": "", "finish_reason": "stop"}
 
     def get_memory_usage(self) -> Dict[str, Any]:
         process = psutil.Process()

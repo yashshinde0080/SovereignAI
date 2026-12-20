@@ -5,7 +5,7 @@ import { api } from '@/lib/api';
 import { useStore } from '@/store';
 import { useToast } from '@/components/ui/use-toast';
 import { errMsg } from '@/lib/utils';
-import type { CurrentModel, DownloadStatus, Model, SystemStatus } from '@/types';
+import type { CurrentModel, DownloadStatus, Model, ModelLifecycleStatus, SystemStatus } from '@/types';
 
 interface ElectronAPI {
   showNotification?: (opts: { title: string; body: string }) => void;
@@ -22,14 +22,19 @@ export function useModels() {
   const [loading, setLoading] = useState(false);
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [downloadStatus, setDownloadStatus] = useState<DownloadStatus | null>(null);
+  const [modelStatus, setModelStatus] = useState<ModelLifecycleStatus | null>(null);
   const { setSystemStatus, setCurrentModel, setTaskType, setIsGenerative, setExecutionMode } = useStore();
   const { toast } = useToast();
 
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.listModels();
+      const [res, status] = await Promise.all([
+        api.listModels(),
+        api.getModelStatus().catch(() => null),
+      ]);
       setModels(res.models || []);
+      if (status) setModelStatus(status);
     } catch (error) {
       toast({
         title: 'Failed to load models',
@@ -47,13 +52,18 @@ export function useModels() {
     }
   }
 
-  const loadModel = useCallback(async (model: string, mode: string = 'auto') => {
+  const loadModel = useCallback(async (model: string, mode?: string) => {
     setLoading(true);
     setLoadingId(model);
     try {
-      await api.loadModel(model, mode);
-      const status: SystemStatus = await api.getSystemStatus();
+      // Explicit load: backend picks /mode/switch target_mode when no mode given.
+      await api.loadModelById(model, mode);
+      const [status, lifecycle]: [SystemStatus, ModelLifecycleStatus] = await Promise.all([
+        api.getSystemStatus(),
+        api.getModelStatus(),
+      ]);
       setSystemStatus(status);
+      setModelStatus(lifecycle);
 
       const current: CurrentModel = await api.getCurrentModel();
       if (current.loaded) {
@@ -86,16 +96,25 @@ export function useModels() {
     setLoading(true);
     if (activeId) setLoadingId(activeId);
     try {
-      await api.unloadModel();
-      const status: SystemStatus = await api.getSystemStatus();
+      const result = (activeId
+        ? await api.unloadModelById(activeId)
+        : await api.unloadModel()) as { ram_dropped_mb?: number } | undefined;
+      const [status, lifecycle]: [SystemStatus, ModelLifecycleStatus] = await Promise.all([
+        api.getSystemStatus(),
+        api.getModelStatus(),
+      ]);
       setSystemStatus(status);
+      setModelStatus(lifecycle);
       setCurrentModel('');
       setTaskType('');
       setIsGenerative(false);
 
+      const dropped = typeof result?.ram_dropped_mb === 'number'
+        ? ` (RAM freed: ${result.ram_dropped_mb.toFixed(0)} MB)`
+        : '';
       toast({
         title: 'Model unloaded',
-        description: 'System is ready',
+        description: `System is ready${dropped}`,
       });
       if (activeId) notify('Model unloaded', `${activeId} has been unloaded.`);
     } catch (error) {
@@ -170,32 +189,28 @@ export function useModels() {
   }, [refresh, toast]);
 
   const switchMode = useCallback(async (mode: string) => {
-    setLoading(true);
     try {
+      // Only sets target mode for the next explicit Load — never reloads.
       await api.switchMode(mode);
-      const current: CurrentModel = await api.getCurrentModel();
-      if (current.loaded) {
-        setExecutionMode(current.mode as "fullram" | "layerstream" | "auto" | "cloud");
-      }
+      setModelStatus((prev) => (prev ? { ...prev, target_mode: mode } : prev));
       toast({
-        title: 'Mode switched',
-        description: `Now using ${mode} mode`,
+        title: 'Target mode set',
+        description: `${mode} will be used the next time you Load a model.`,
       });
     } catch (error) {
       toast({
-        title: 'Failed to switch mode',
+        title: 'Failed to set mode',
         description: errMsg(error),
         variant: 'destructive',
       });
-    } finally {
-      setLoading(false);
     }
-  }, [setExecutionMode, toast]);
+  }, [toast]);
 
   return {
     models,
     loading,
     loadingId,
+    modelStatus,
     refresh,
     loadModel,
     unloadModel,

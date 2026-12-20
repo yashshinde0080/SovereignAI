@@ -3,6 +3,7 @@ import asyncio
 import re
 from fastapi import APIRouter, HTTPException, Request, UploadFile, File
 
+from app.documents.extraction import decode_text, doc_to_text, docx_to_text, validate_document
 from app.schemas.rag import (
     Citation,
     QueryRequest,
@@ -58,39 +59,6 @@ def _verify_citations(answer: str, results) -> tuple:
     return verified, unverified
 
 
-def _decode_text(content: bytes) -> str:
-    """Encoding detection, cheap ladder: utf-8 (incl. ASCII), BOM'd utf-8,
-    Windows cp1252, latin-1 (never fails — final fallback)."""
-    for enc in ("utf-8", "utf-8-sig", "cp1252", "latin-1"):
-        try:
-            return content.decode(enc)
-        except UnicodeDecodeError:
-            continue
-    return content.decode("latin-1", errors="replace")
-
-
-def _docx_to_text(content: bytes) -> str:
-    """Extract paragraphs from .docx (a zip of XML) — stdlib zipfile + ElementTree,
-    no python-docx dependency. Raises ValueError on non-docx input."""
-    import io
-    import zipfile
-    import xml.etree.ElementTree as ET
-
-    ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-    try:
-        with zipfile.ZipFile(io.BytesIO(content)) as z:
-            xml = z.read("word/document.xml")
-        root = ET.fromstring(xml)
-    except (zipfile.BadZipFile, KeyError, ET.ParseError) as e:
-        raise ValueError(f"Invalid .docx file: {e}")
-
-    paragraphs = []
-    for p in root.iter(f"{ns}p"):
-        text = "".join(t.text or "" for t in p.iter(f"{ns}t"))
-        paragraphs.append(text)
-    return "\n\n".join(paragraphs)
-
-
 def _ensure_vector_store(request: Request) -> VectorStoreManager:
     """503 with a plain message when the store was never initialized."""
     vector_store = getattr(request.app.state, "vector_store", None)
@@ -109,45 +77,59 @@ async def upload_document(
     
     # Check Content-Length before reading body (fail fast)
     content_length = request.headers.get("content-length")
-    if content_length and int(content_length) > MAX_UPLOAD_SIZE:
-        raise HTTPException(status_code=413, detail="File too large. Max: 50MB")
-    
-    # Validate file type before reading body
-    filename = (file.filename or "").lower()
-    if not filename.endswith(('.txt', '.md', '.docx', '.pdf')):
-        raise HTTPException(status_code=400, detail=f"Unsupported file type: {file.filename}. Accepted: .txt, .md, .docx, .pdf.")
-    
-    # Save file
-    content = await file.read()
+    if content_length:
+        try:
+            if int(content_length) > MAX_UPLOAD_SIZE + 1024 * 1024:
+                raise HTTPException(status_code=413, detail="File too large. Max: 50MB")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length")
+
+    content = await file.read(MAX_UPLOAD_SIZE + 1)
     if len(content) > MAX_UPLOAD_SIZE:
         raise HTTPException(status_code=413, detail="File too large. Max: 50MB")
-    
+
+    filename = file.filename or ""
+    try:
+        suffix = validate_document(filename, file.content_type or "", content)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     # Process based on file type
     text = ""
-    if filename.endswith(('.txt', '.md')):
-        text = _decode_text(content)
-    elif filename.endswith('.docx'):
+    if suffix in (".txt", ".md"):
+        text = decode_text(content)
+    elif suffix == ".docx":
         try:
-            text = _docx_to_text(content)
+            text = await asyncio.to_thread(docx_to_text, content)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
-    elif filename.endswith('.pdf'):
-        pdf_plugin = request.app.state.plugin_manager.get_plugin('pdf_ingestion')
+    elif suffix == ".doc":
+        try:
+            text = await asyncio.to_thread(doc_to_text, content)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+    elif suffix == ".pdf":
+        plugin_manager = getattr(request.app.state, "plugin_manager", None)
+        pdf_plugin = plugin_manager.get_plugin("pdf_ingestion") if plugin_manager else None
         if pdf_plugin is None:
             raise HTTPException(
                 status_code=503,
-                detail="PDF plugin not available (pypdf not installed). Upload a .txt file instead."
+                detail="PDF extraction is unavailable because pypdf is not installed."
             )
-        text = await pdf_plugin.extract_text(content)
-    else:
-        raise HTTPException(status_code=400, detail=f"Unhandled file type: {filename}")
+        try:
+            text = await asyncio.wait_for(pdf_plugin.extract_text(content), timeout=60)
+        except asyncio.TimeoutError as exc:
+            raise HTTPException(status_code=408, detail="PDF extraction timed out") from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Could not parse PDF: {exc}") from exc
 
-    # Empty .txt and failed extractions fail the same way (was: silent
-    # "success" with 0 chunks for empty files).
     if not (text or "").strip():
         raise HTTPException(
             status_code=422,
-            detail="No text could be extracted from this file (scanned/image-only PDFs are not supported)."
+            detail=(
+                "No text could be extracted. For scanned PDFs, install the optional "
+                "pypdfium2 and pytesseract packages and the Tesseract OCR executable."
+            )
         )
 
     try:

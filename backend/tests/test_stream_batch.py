@@ -1,9 +1,9 @@
-"""Batched SSE frames in stream_response coalesce tokens without losing any.
+"""SSE frames in stream_response are emitted per token without buffering.
 
 Feeds a sentence token-by-token through stream_response with a fake engine and
-asserts (a) far fewer content frames than tokens, (b) the concatenated content
-reconstructs the sentence exactly, (c) the finish_reason frame arrives after
-all content. Regression guard for the SSE frame batching in chat.py.
+asserts (a) one content frame per token (no 96-char batching delay),
+(b) the concatenated content reconstructs the sentence exactly, and
+(c) the finish_reason frame arrives after all content.
 """
 import asyncio
 import json
@@ -51,7 +51,7 @@ def _parse(frames):
     return content, reasons, finish
 
 
-def test_batches_multiple_tokens_per_frame():
+def test_streams_each_token_without_batching():
     tokens = list("The quick brown fox jumps over the lazy dog. " * 6)  # ~288 tokens
     frames = _run(tokens)
     content_frames = [
@@ -61,8 +61,8 @@ def test_batches_multiple_tokens_per_frame():
         and "[DONE]" not in f
         and json.loads(f[6:].strip())["choices"][0]["delta"].get("content")
     ]
-    assert len(content_frames) < len(tokens)  # batching collapsed 288 tokens into a few frames
-    assert len(content_frames) > 1  # longer than one batch budget, so split
+    assert len(content_frames) == len(tokens)
+    assert json.loads(content_frames[0][6:].strip())["choices"][0]["delta"]["content"] == tokens[0]
 
 
 def test_reconstruction_matches_input():

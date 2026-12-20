@@ -1,6 +1,7 @@
 """PDF Ingestion Plugin"""
 from typing import Dict, Any, List
 import io
+import asyncio
 
 from app.plugins.interface import PluginInterface
 
@@ -48,26 +49,56 @@ class PDFIngestionPlugin(PluginInterface):
         """Extract text from PDF"""
         if not content:
             return ""
-        
-        pdf_file = io.BytesIO(content)
-        reader = self.pypdf.PdfReader(pdf_file)
-        
+        return await asyncio.to_thread(self._extract_text, content)
+
+    def _extract_text(self, content: bytes) -> str:
+        reader = self.pypdf.PdfReader(io.BytesIO(content))
+        if reader.is_encrypted and not reader.decrypt(""):
+            raise ValueError("Password-protected PDFs are not supported")
+        if len(reader.pages) > 1000:
+            raise ValueError("PDFs with more than 1000 pages are not supported")
         text_parts = []
-        # [Page N] markers stay inline through chunking, so retrieved excerpts
-        # carry their page for citation. extract_text() returns None on
-        # blank/image-only pages.
+        scanned_pages = []
         for n, page in enumerate(reader.pages, 1):
-            text_parts.append(f"[Page {n}]\n{page.extract_text() or ''}")
-        
+            page_text = page.extract_text() or ""
+            if page_text.strip():
+                text_parts.append(f"[Page {n}]\n{page_text}")
+            else:
+                scanned_pages.append(n - 1)
+        text_parts.extend(self._ocr(content, scanned_pages))
         return "\n\n".join(text_parts)
+
+    @staticmethod
+    def _ocr(content: bytes, page_indices: list[int]) -> list[str]:
+        """Use optional pypdfium2 + pytesseract for up to 20 scanned pages."""
+        try:
+            import pypdfium2
+            import pytesseract
+        except ImportError:
+            return []
+
+        pages = []
+        try:
+            with pypdfium2.PdfDocument(content) as document:
+                for index in page_indices[:20]:
+                    image = document[index].render(scale=1.5, rev_byteorder=True).to_pil()
+                    if image.width * image.height > 20_000_000:
+                        image.thumbnail((4000, 4000))
+                    text = pytesseract.image_to_string(image, timeout=8).strip()
+                    if text:
+                        pages.append(f"[Page {index + 1}]\n{text}")
+        except Exception:
+            # Optional OCR unavailable (e.g. Tesseract executable missing) —
+            # let the caller report "no text could be extracted" (422).
+            return pages
+        return pages
     
     async def get_metadata(self, content: bytes) -> Dict[str, Any]:
         """Get PDF metadata"""
         if not content:
             return {}
         
-        pdf_file = io.BytesIO(content)
-        reader = self.pypdf.PdfReader(pdf_file)
+        reader = self.pypdf.PdfReader(io.BytesIO(content))
         
         metadata = reader.metadata
         if metadata:
@@ -85,6 +116,5 @@ class PDFIngestionPlugin(PluginInterface):
         if not content:
             return 0
         
-        pdf_file = io.BytesIO(content)
-        reader = self.pypdf.PdfReader(pdf_file)
+        reader = self.pypdf.PdfReader(io.BytesIO(content))
         return len(reader.pages)

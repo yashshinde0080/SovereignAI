@@ -54,14 +54,19 @@ class MemoryManager:
         # Legacy threshold-based selection.
         #
         # FullRAM residency: transformers materializes weights in the compute
-        # dtype (fp32 on CPU, fp16 on CUDA), so RAM usage is a multiple of the
-        # on-disk size. Measured 2026-08-16 (benchmark_fullram.py): a 469 MB
-        # Q4_K_M GGUF -> ~2 GB RSS delta (~4x) on BOTH the cpu and cuda paths
-        # (the GGUF dequant happens on CPU before any device transfer). GGUF is
-        # detected from registry metadata (quant_method == "gguf" / family ==
-        # "gguf"); full fp16/fp32 repos materialize at ~1-2x. The 1.15 headroom
-        # covers tokenizer + runtime overhead. This is what makes "auto" mean
-        # FullRAM for models that actually fit, and LayerStream otherwise.
+        # dtype, so RAM usage is a multiple of the on-disk size. Measured
+        # 2026-08-16 (benchmark_fullram.py): a 469 MB Q4_K_M GGUF -> ~2 GB RSS
+        # delta (~4x) on the fp32 path (the GGUF dequant happens on CPU before
+        # any device transfer). GGUF is detected from registry metadata
+        # (quant_method == "gguf" / family == "gguf"). Full fp16/fp32 repos are
+        # loaded with torch_dtype=float16 on CPU and CUDA (fullram/executor.py),
+        # so their residency is the on-disk size -- the old 2x here made a
+        # 0.93 GB checkpoint claim 2.1 GB and sent it to LayerStream, whose very
+        # first load splits the model in RAM and died with "Not enough RAM to
+        # split model (need ~1.9 GB, have 1.5 GB free)" on an 8 GB box where
+        # FullRAM loads fine. The 1.15 headroom covers tokenizer + runtime
+        # overhead. This is what makes "auto" mean FullRAM for models that
+        # actually fit, and LayerStream otherwise.
         is_gguf = bool(
             model_metadata
             and (
@@ -69,7 +74,7 @@ class MemoryManager:
                 or model_metadata.get("family") == "gguf"
             )
         )
-        ram_residency = 4.0 if is_gguf else 2.0
+        ram_residency = 4.0 if is_gguf else 1.0
         vram_residency = 2.0 if is_gguf else 1.0  # fp16 storage on device
 
         if torch.cuda.is_available():
@@ -84,6 +89,10 @@ class MemoryManager:
 
         if model_size_bytes * ram_residency * 1.15 < available_ram:
             return "fullram"
+        # LayerStream: only the working set is resident once the model is split
+        # (0.1x). A cold split materializes the whole model and its own
+        # preflight refuses below 2x -- that load now surfaces as a capacity
+        # error instead of being picked for a model FullRAM can hold.
         elif model_size_bytes * 0.1 < available_ram:
             return "layerstream"
         else:

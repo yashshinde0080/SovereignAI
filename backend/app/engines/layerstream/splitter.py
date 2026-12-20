@@ -113,10 +113,19 @@ class WeightSplitter:
                 f"have {avail / (1024**3):.1f} GB free). Use FullRAM mode instead."
             )
 
-        # Load full model to CPU
+        # Load full model to CPU. transformers renamed torch_dtype -> dtype in
+        # 4.56; under 4.45.2 `from_pretrained` forwards the unrecognised kwarg
+        # to the model constructor and every cold split dies with
+        # "Qwen2ForCausalLM.__init__() got an unexpected keyword argument
+        # 'dtype'". Same version gate as fullram/executor.py.
+        import transformers as _transformers
+        try:
+            _tf_version = tuple(int(p) for p in _transformers.__version__.split(".")[:2])
+        except ValueError:
+            _tf_version = (4, 45)
         kwargs = {
             "device_map": "cpu",
-            "dtype": dtype,
+            "dtype" if _tf_version >= (4, 56) else "torch_dtype": dtype,
             "low_cpu_mem_usage": True,
             "trust_remote_code": settings.trust_remote_code,
             "ignore_mismatched_sizes": True

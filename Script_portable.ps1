@@ -210,7 +210,8 @@ This folder is the portable-mode marker: while it exists next to
 SovereignAI.exe, every writable path stays on this drive.
 
   workspace\database\   settings DB (sovereign_settings.db) + app DB (sovereign.db)
-  workspace\models\     model weights you download or import (none are bundled)
+  workspace\models\     model weights you download or import, plus the bundled
+                        RAG embedding model (models--sentence-transformers--all-MiniLM-L6-v2)
   workspace\plugins\    user plugins + custom model catalogs
   workspace\logs\       backend + app logs
   workspace\sessions\   chat session snapshots
@@ -223,6 +224,26 @@ folder (or the whole drive) to another machine and your data comes with it.
 Do not rename this folder; the app looks for "data" next to the executable.
 "@
     Write-TextFile -Path (Join-Path $Stage 'data\README.txt') -Text $dataNote
+
+    # RAG embedding weights. EmbeddingPipeline loads all-MiniLM-L6-v2 with
+    # cache_folder=<data>\workspace\models and local_files_only=True (never the
+    # hub), so the HF cache entry has to ship inside data\ - otherwise every
+    # upload/index/query fails with "couldn't find it in the cached files".
+    # Only the ref'd snapshot is copied (85 MB), not every cached revision.
+    $embedRepo = 'sentence-transformers--all-MiniLM-L6-v2'
+    $hfSrc = Join-Path $Root "workspace\models\models--$embedRepo"
+    $hfRef = Join-Path $hfSrc 'refs\main'
+    if (-not (Test-Path -LiteralPath $hfRef -PathType Leaf)) {
+        throw "RAG embedding model not cached on this machine: $hfSrc. Run the app once and add a document (or `sovereign rag init`) so sentence-transformers caches it, then rebuild."
+    }
+    $hfRev = (Get-Content -LiteralPath $hfRef -Raw).Trim()
+    $hfSnap = Join-Path $hfSrc "snapshots\$hfRev"
+    Assert-Path -Path $hfSnap -What "embedding model snapshot ($hfRev)" -Kind Container
+    $hfDest = Join-Path $Stage "data\workspace\models\models--$embedRepo"
+    New-Item -ItemType Directory -Force -Path (Join-Path $hfDest 'refs'), (Join-Path $hfDest 'snapshots') | Out-Null
+    Copy-Item -LiteralPath $hfRef -Destination (Join-Path $hfDest 'refs\main') -Force
+    Copy-Item -LiteralPath $hfSnap -Destination (Join-Path $hfDest 'snapshots') -Recurse -Force
+    Write-Log DATA "rag embeddings: $embedRepo @ $($hfRev.Substring(0,7)) -> data\workspace\models ($(Get-PathSizeMb -Path $hfDest) MB)"
 
     # ----------------------------------------------------------------------- #
     # 8. Brand logo (shipped flat next to the exe, so the portable bundle

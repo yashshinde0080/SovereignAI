@@ -11,6 +11,7 @@ const sourceCodePro = Source_Code_Pro({ subsets: ['latin'], variable: '--font-sc
 export const metadata: Metadata = {
   title: 'SovereignAI Edge',
   description: 'Portable Offline AI Platform',
+  icons: { icon: '/sovereign.png' },
 };
 
 // Theme/font/language must apply before first paint — inline script, no jump.

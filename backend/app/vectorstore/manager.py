@@ -347,7 +347,8 @@ class VectorStoreManager:
     def build_context(self, query_text: str,
                       top_k: int = 5,
                       max_tokens: int = 2048,
-                      score_threshold: float = 0.0) -> RAGContext:
+                      score_threshold: float = 0.0,
+                      filter_document_id: Optional[str] = None) -> RAGContext:
         """
         Build RAG context for prompt construction.
         """
@@ -357,7 +358,8 @@ class VectorStoreManager:
         query = SearchQuery(
             query_text=query_text,
             top_k=top_k,
-            score_threshold=score_threshold
+            score_threshold=score_threshold,
+            filter_document_id=filter_document_id,
         )
         return self.retriever.build_rag_context(query, max_tokens)
 

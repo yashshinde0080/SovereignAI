@@ -1,5 +1,6 @@
 """Models API Endpoints"""
 import logging
+from typing import Dict, Optional
 from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Request, BackgroundTasks
 
@@ -104,7 +105,11 @@ def _is_capacity_error(msg: str) -> bool:
         k in lowered
         for k in ("out of memory", "insufficient memory", "not enough memory",
                   "cuda out of memory", "no space left", "not enough free disk",
-                  "disk space", "cannot allocate memory")
+                  "disk space", "cannot allocate memory",
+                  # LayerStream's split preflight words it this way; without it a
+                  # low-RAM load answered 500 "internal error" instead of the
+                  # 507 the UI shows as a capacity hint ("use FullRAM mode").
+                  "not enough ram")
     )
 
 
@@ -180,18 +185,10 @@ async def pull_status(request: Request, model_name: str):
     return PullStatus(**status)
 
 
-@router.post("/load")
-async def load_model(request: Request, load_request: LoadRequest):
-    """Load model into RAM/VRAM"""
-    app = request.app
-    manager: ModelManager = app.state.model_manager
-    
+async def _http_load(manager: ModelManager, model_id: str, mode: str):
+    """Run manager.load_model and map failures to HTTP errors."""
     try:
-        result = await manager.load_model(
-            model_id=load_request.model,
-            mode=load_request.mode
-        )
-        return result
+        return await manager.load_model(model_id=model_id, mode=mode)
     except ValueError as e:
         msg = str(e)
         if "not found" in msg.lower():
@@ -202,6 +199,8 @@ async def load_model(request: Request, load_request: LoadRequest):
         raise HTTPException(status_code=507, detail=f"Insufficient memory: {e}")
     except RuntimeError as e:
         msg = str(e)
+        # Full traceback must survive a frozen backend's invisible console.
+        logger.exception("Failed to load model %s", model_id)
         # Model files can't run here (unfinished download, format this install
         # can't read) — the user must pick or re-download a model, not retry.
         from app.core.engine_factory import ModelUnavailableError
@@ -221,16 +220,126 @@ async def load_model(request: Request, load_request: LoadRequest):
             raise HTTPException(status_code=507, detail=str(e))
         raise HTTPException(status_code=500, detail=f"Failed to load model: {e}")
     except Exception as e:
-        logger.exception("Failed to load model %s", load_request.model)
+        logger.exception("Failed to load model %s", model_id)
         raise HTTPException(status_code=500, detail=f"Failed to load model: {str(e)}")
+
+
+def _resolve_target_mode(app, explicit: Optional[str] = None) -> str:
+    """Mode for an explicit load: request > /mode/switch target > settings default."""
+    if explicit:
+        return explicit
+    target = getattr(app.state, "target_mode", None)
+    if target:
+        return target
+    try:
+        general = app.state.settings_service.get_general() or {}
+        return general.get("default_mode") or "auto"
+    except Exception:
+        return "auto"
+
+
+@router.post("/load")
+async def load_model(request: Request, load_request: LoadRequest):
+    """Load model into RAM/VRAM"""
+    manager: ModelManager = request.app.state.model_manager
+    mode = load_request.mode
+    if not mode or mode == "auto":
+        mode = _resolve_target_mode(request.app, None)
+    return await _http_load(manager, load_request.model, mode)
 
 
 @router.post("/unload")
 async def unload_model(request: Request):
     """Unload active model"""
     manager: ModelManager = request.app.state.model_manager
-    await manager.unload_model()
-    return {"status": "unloaded"}
+    return await manager.unload_model()
+
+
+def _ram_snapshot() -> Dict[str, Optional[float]]:
+    try:
+        import psutil
+        return {
+            "rss_mb": round(psutil.Process().memory_info().rss / (1024 * 1024), 1),
+            "available_gb": round(psutil.virtual_memory().available / (1024 ** 3), 2),
+        }
+    except Exception:
+        return {"rss_mb": None, "available_gb": None}
+
+
+@router.get("/status")
+async def model_status(request: Request):
+    """docker-style lifecycle status: unloaded -> loading -> ready -> unloading."""
+    app = request.app
+    manager = getattr(app.state, "model_manager", None)
+    engine = getattr(app.state, "active_engine", None)
+    state = getattr(manager, "lifecycle_state", None)
+    if not state:
+        state = "ready" if engine is not None else "unloaded"
+    idle_minutes = 0
+    try:
+        idle_minutes = int((app.state.settings_service.get_general() or {}).get("idle_unload_minutes") or 0)
+    except Exception:
+        pass
+    general_default = "auto"
+    try:
+        general_default = (app.state.settings_service.get_general() or {}).get("default_mode") or "auto"
+    except Exception:
+        pass
+
+    ram_usage = {}
+    if engine is not None:
+        try:
+            ram_usage = engine.get_memory_usage() or {}
+        except Exception:
+            ram_usage = {}
+    model = getattr(app.state, "active_model", None)
+    mode = getattr(app.state, "active_mode", None)
+    loaded_models = []
+    if engine is not None and model:
+        loaded_models.append({
+            "id": model,
+            "mode": mode,
+            "state": state,
+            "size": ram_usage,
+            "loaded_at": getattr(manager, "loaded_at", None),
+        })
+    return {
+        "state": state,
+        "loaded": engine is not None,
+        "model": model,
+        "mode": mode,
+        "target_mode": getattr(app.state, "target_mode", None) or general_default,
+        "loaded_at": getattr(manager, "loaded_at", None),
+        "ram_usage": ram_usage,
+        "ram": _ram_snapshot(),
+        "idle_unload_minutes": idle_minutes,
+        "loaded_models": loaded_models,
+    }
+
+
+@router.post("/{model_id:path}/load")
+async def load_model_by_id(request: Request, model_id: str, mode: Optional[str] = None):
+    """Explicit load: POST /v1/models/{id}/load (id may contain '/')."""
+    manager: ModelManager = request.app.state.model_manager
+    target_mode = _resolve_target_mode(request.app, mode)
+    return await _http_load(manager, model_id, target_mode)
+
+
+@router.post("/{model_id:path}/unload")
+async def unload_model_by_id(request: Request, model_id: str):
+    """Explicit unload: POST /v1/models/{id}/unload."""
+    app = request.app
+    manager: ModelManager = app.state.model_manager
+    active = getattr(app.state, "active_model", None)
+    if active is None:
+        return {"status": "unloaded", "state": "unloaded", "model": model_id}
+    if active != model_id:
+        from app.services.model_manager import _fuzzy_match_model
+        models = await manager.list_models()
+        match = _fuzzy_match_model(models, model_id)
+        if not match or match.get("id") != active:
+            raise HTTPException(status_code=404, detail=f"Model '{model_id}' is not loaded (active: '{active}')")
+    return await manager.unload_model()
 
 
 @router.post("/refresh")
@@ -257,6 +366,14 @@ async def get_current_model(request: Request):
         # Fallback
         from app.core.task_resolver import TaskResolver
         task_info = TaskResolver.resolve(engine.model_path)
+
+    from app.core.model_capabilities import resolve_model_capabilities
+    provider_type = getattr(engine, "provider", {}).get("provider_type")
+    capabilities = resolve_model_capabilities(
+        getattr(engine, "model_id", app.state.active_model),
+        task_info,
+        provider_type=provider_type,
+    )
         
     return {
         "loaded": True,
@@ -266,6 +383,8 @@ async def get_current_model(request: Request):
         "task_type": task_info.get("task_type", "unknown"),
         "input_modality": task_info.get("input_modality", "text"),
         "is_generative": task_info.get("is_generative", False),
+        "supports_vision": capabilities["vision"],
+        "capabilities": capabilities,
         "ram_usage": getattr(engine, "get_memory_usage", lambda: {})()
     }
 

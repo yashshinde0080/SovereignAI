@@ -178,9 +178,10 @@ Audio input, generated text output. The chat endpoint cannot supply audio — us
 
 Image input, generated text output. `vision2seq` loads via
 `AutoModelForImageTextToText` (transformers 5) / `AutoModelForVision2Seq`
-(transformers 4). Models whose arch ends in `ForCausalLM` but carry a vision
-tower (LLaVA‑style) are routed to `causal_lm`, which is the same loader for
-text‑only use.
+(transformers 4). LLaVA‑style models are detected as `vision2seq` (not
+`causal_lm`) even though their class ends in `ForConditionalGeneration`, so
+chat can gate image parts on the multimodal capability and route them through
+the processor. Text-only chat still works through the same engine.
 
 | HF Architecture Class | `model_type` | FullRAM | LayerStream | Notes |
 |---|---|---|---|---|

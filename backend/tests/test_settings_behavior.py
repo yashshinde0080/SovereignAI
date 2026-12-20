@@ -167,7 +167,7 @@ def _run(coro):
     return asyncio.run(coro)
 
 
-def test_update_general_triggers_reload_when_target_differs(tmp_path, monkeypatch):
+def test_update_general_sets_target_mode_without_reload(tmp_path, monkeypatch):
     from app.settings import router as settings_router
 
     monkeypatch.setattr(settings_router, "service", SettingsService(str(tmp_path / "s.db")))
@@ -179,7 +179,8 @@ def test_update_general_triggers_reload_when_target_differs(tmp_path, monkeypatc
     resp = _run(settings_router.update_general_settings(request, body))
 
     assert resp.success is True
-    assert app_state.model_manager.loads == [("new-model", "layerstream")]
+    assert app_state.model_manager.loads == []
+    assert app_state.target_mode == "layerstream"
 
 
 def test_update_general_no_reload_when_same_model_and_mode(tmp_path, monkeypatch):
@@ -197,7 +198,7 @@ def test_update_general_no_reload_when_same_model_and_mode(tmp_path, monkeypatch
     assert app_state.model_manager.loads == []
 
 
-def test_update_general_reload_blocked_while_generating(tmp_path, monkeypatch):
+def test_update_general_does_not_reload_while_generating(tmp_path, monkeypatch):
     from app.settings import router as settings_router
 
     monkeypatch.setattr(settings_router, "service", SettingsService(str(tmp_path / "s.db")))
@@ -208,9 +209,8 @@ def test_update_general_reload_blocked_while_generating(tmp_path, monkeypatch):
     request = _make_request(app_state)
     body = GeneralSettings(startup_model="new-model", default_mode="auto")
 
-    with pytest.raises(Exception) as exc:
-        _run(settings_router.update_general_settings(request, body))
-    assert getattr(exc.value, "status_code", None) == 409
+    resp = _run(settings_router.update_general_settings(request, body))
+    assert resp.success is True
     assert app_state.model_manager.loads == []
 
 

@@ -60,9 +60,11 @@ def _patch_gguf_quant_types():
     new = IntEnum('GGMLQuantizationType', members)
     gguf.constants.GGML_QUANT_SIZES[new.IQ2_BN] = (256, 64)  # block_size, type_size
 
-    # Swap into every gguf submodule that imported the old ref
+    # Swap into every gguf submodule that imported the old ref. Read __dict__
+    # directly: getattr/hasattr over all of sys.modules triggers transformers'
+    # lazy __getattr__, which imports e.g. torchvision and can crash startup.
     for mod_name, mod in list(sys.modules.items()):
-        if mod and hasattr(mod, 'GGMLQuantizationType') and mod.GGMLQuantizationType is old:
+        if mod is not None and mod_name.startswith("gguf") and mod.__dict__.get('GGMLQuantizationType') is old:
             mod.GGMLQuantizationType = new
     logger.info("GGUF: patched IQ2_BN quantization type support")
 
@@ -87,6 +89,10 @@ async def lifespan(app: FastAPI):
     from app.database.manager import DatabaseManager
     app.state.db = DatabaseManager()
     app.state.db.initialize()
+
+    # Uploaded chat-file records + extracted text (sovereign.db `files` table)
+    from app.files.store import FileStore
+    app.state.file_store = FileStore()
 
     # Initialize vector store. RAG is optional infrastructure: an unwritable or
     # corrupt index must not take the whole server (and chat with it) down. On
@@ -156,27 +162,45 @@ async def lifespan(app: FastAPI):
 
     sweep_task = asyncio.ensure_future(_sweep_sessions())
 
-    # Load startup model if configured
-    try:
-        general = app.state.settings_service.get_general()
-        startup_model = general.get("startup_model")
-        mode = general.get("default_mode", "auto")
-        if startup_model:
-            logger.info("Loading startup model: %s (mode=%s)", startup_model, mode)
-            await app.state.model_manager.load_model(startup_model, mode=mode)
-    except Exception as e:
-        logger.error("Startup model error: %s", e)
+    # Explicit lifecycle: never auto-load a model at startup. The UI/CLI calls
+    # POST /v1/models/{id}/load. target_mode is set by /mode/switch and used
+    # for the next explicit load when no mode is supplied.
+    app.state.target_mode = None
+    logger.info("Model auto-load disabled: call POST /v1/models/{id}/load to load a model")
+
+    # Optional idle auto-unload (general.idle_unload_minutes, 0 = off).
+    async def _idle_unload_sweep():
+        import time as _time
+        while True:
+            try:
+                general = app.state.settings_service.get_general() or {}
+                minutes = int(general.get("idle_unload_minutes") or 0)
+                engine = getattr(app.state, "active_engine", None)
+                if (
+                    minutes > 0
+                    and engine is not None
+                    and not getattr(engine, "is_generating", False)
+                ):
+                    last = float(getattr(app.state.model_manager, "last_activity", 0) or 0)
+                    if last and _time.time() - last >= minutes * 60:
+                        logger.info(
+                            "Idle auto-unload: no activity for %d min; unloading %s",
+                            minutes, getattr(app.state, "active_model", None),
+                        )
+                        await app.state.model_manager.unload_model()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                pass
+            await asyncio.sleep(30)
+
+    idle_task = asyncio.ensure_future(_idle_unload_sweep())
 
     # Initialize plugin manager (reads settings for disable_external_plugins)
     app.state.plugin_manager = PluginManager(
         settings_service=app.state.settings_service
     )
     await app.state.plugin_manager.load_plugins()
-
-    # Active engine reference
-    app.state.active_engine = None
-    app.state.active_model = None
-    app.state.active_mode = None
 
     yield
 
@@ -216,6 +240,7 @@ async def lifespan(app: FastAPI):
 
     # 1. Background producers.
     await _cancel(sweep_task, "session sweep")
+    await _cancel(idle_task, "idle unload sweep")
     await _stop("model scan + registry", getattr(getattr(app.state, 'model_manager', None), 'shutdown', None))
     await _stop("metrics poller", getattr(sys.modules.get('app.websocket.metrics'), 'stop_gpu_cache', None))
     # 2. Inference engine.
@@ -248,6 +273,13 @@ async def _openai_error_handler(request: Request, exc: HTTPException):
         status_code=exc.status_code,
         content={"error": {"message": str(detail), "type": "invalid_request_error", "param": None, "code": None}}
     )
+
+# Active-engine slots exist from import time: /health (the launcher's
+# adopt-or-spawn probe) can run before lifespan initializes anything.
+app.state.active_engine = None
+app.state.active_model = None
+app.state.active_mode = None
+app.state.target_mode = None
 
 # Rate limiter setup
 app.state.limiter = limiter

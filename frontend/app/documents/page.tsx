@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils';
 import Link from 'next/link';
 
 const MAX_UPLOAD_SIZE = 50 * 1024 * 1024; // 50MB
-const VALID_TYPES = ['.txt', '.md', '.docx'];
+const VALID_TYPES = ['.txt', '.md', '.docx', '.doc', '.pdf'];
 
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -128,7 +128,7 @@ function DocumentsContent() {
       const file = e.dataTransfer?.files?.[0];
       if (!file) return;
       if (badFileType(file)) {
-        setUploadError(`Unsupported file type. Only .txt and .pdf files are accepted.`);
+        setUploadError(`Unsupported file type. Only .txt, .md, .docx, .doc, and .pdf files are accepted.`);
         return;
       }
       if (fileTooBig(file)) {
@@ -163,7 +163,7 @@ function DocumentsContent() {
     const file = e.target.files?.[0];
     if (!file) return;
     if (badFileType(file)) {
-      setUploadError(`Unsupported file type. Only .txt and .pdf files are accepted.`);
+      setUploadError(`Unsupported file type. Only .txt, .md, .docx, .doc, and .pdf files are accepted.`);
       return;
     }
     if (fileTooBig(file)) {
@@ -241,7 +241,7 @@ function DocumentsContent() {
             type="file"
             id="file-upload"
             className="hidden"
-            accept=".txt,.md,.docx"
+            accept=".txt,.md,.docx,.doc,.pdf"
             onChange={handleUpload}
           />
           <div className="flex items-center gap-3">
@@ -356,7 +356,7 @@ function DocumentsContent() {
             <div className="text-center py-8 text-muted-foreground">
               <FileText className="h-12 w-12 mx-auto mb-4 opacity-50" />
               <p>No documents uploaded yet</p>
-              <p className="text-sm">Upload PDF or TXT files to get started</p>
+              <p className="text-sm">Upload PDF, TXT, MD, DOCX, or DOC files to get started</p>
             </div>
           ) : (
             <Table>

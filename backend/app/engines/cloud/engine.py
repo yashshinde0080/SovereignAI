@@ -42,7 +42,8 @@ class CloudAPIEngine(BaseEngine):
         self.task_metadata = {
             "task_type": "causal_lm",
             "is_generative": True,
-            "input_modality": "text",
+            "input_modality": "unknown",
+            "supports_vision": None,
         }
         self._http: Optional[aiohttp.ClientSession] = None
 

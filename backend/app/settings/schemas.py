@@ -121,6 +121,8 @@ class GeneralSettings(BaseModel):
     enable_notifications: bool = True
     startup_model: Optional[str] = None
     default_mode: Literal["auto", "fullram", "layerstream", "cloud"] = "auto"
+    # Unload the active model after N idle minutes; 0 = disabled (default).
+    idle_unload_minutes: int = Field(default=0, ge=0, le=1440)
     max_context_length: int = Field(default=4096, ge=512, le=131072)
     # Generation defaults — used when a chat request omits the field.
     # Request params always win over these.

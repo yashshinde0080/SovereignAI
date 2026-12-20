@@ -71,28 +71,14 @@ async def update_general_settings(request: Request, settings: GeneralSettings):
     if not success:
         raise HTTPException(status_code=500, detail="Failed to save general settings")
 
-    # Engine-affecting: if the configured startup model/mode now differs from
-    # what's loaded, reload. Refuse while a generation is in flight.
-    if request.app.state.active_model is not None:
-        target = settings.startup_model
-        if target and (
-            target != request.app.state.active_model
-            or settings.default_mode != request.app.state.active_mode
-        ):
-            if getattr(request.app.state.active_engine, "is_generating", False):
-                raise HTTPException(
-                    status_code=409,
-                    detail="Model reload blocked: generation in progress. Try again when idle.",
-                )
-            try:
-                await request.app.state.model_manager.load_model(
-                    target, mode=settings.default_mode
-                )
-            except Exception as e:
-                raise HTTPException(
-                    status_code=500,
-                    detail=f"Settings saved but startup model reload failed: {e}",
-                )
+    # Settings save never reloads a model: lifecycle is explicit via
+    # POST /v1/models/{id}/load. default_mode applies to the next Load.
+    app = getattr(request, "app", None)
+    if app is not None:
+        try:
+            app.state.target_mode = settings.default_mode
+        except Exception:
+            pass
 
     await _broadcast_settings_changed("general")
     return SettingsUpdateResponse(

@@ -16,6 +16,7 @@ handling.
 
 import json
 import logging
+import re
 from typing import Any, Optional, Tuple
 
 from fastapi import HTTPException
@@ -31,6 +32,52 @@ PROVIDER_DEFAULTS: dict[str, dict[str, str]] = {
 }
 
 OPENAI_COMPAT = ("openai", "mistral", "custom")
+_IMAGE_DATA_URL = re.compile(r"^data:(image/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]*={0,2})$")
+
+
+def _anthropic_parts(content: Any) -> Any:
+    if isinstance(content, str):
+        return content
+    result = []
+    for part in content:
+        if part.get("type") == "text":
+            result.append({"type": "text", "text": part.get("text", "")})
+        elif part.get("type") == "image_url":
+            url = part["image_url"]["url"]
+            match = _IMAGE_DATA_URL.fullmatch(url)
+            if match:
+                media_type, data = match.groups()
+                result.append({
+                    "type": "image",
+                    "source": {"type": "base64", "media_type": media_type, "data": data},
+                })
+            else:
+                raise HTTPException(400, "Anthropic image inputs must be supported base64 data URLs.")
+        else:
+            raise HTTPException(400, "Unsupported multimodal content part.")
+    return result
+
+
+def _google_parts(content: Any) -> list[dict]:
+    if isinstance(content, str):
+        return [{"text": content}]
+    result = []
+    for part in content:
+        if part.get("type") == "text":
+            result.append({"text": part.get("text", "")})
+        elif part.get("type") == "image_url":
+            url = part["image_url"]["url"]
+            match = _IMAGE_DATA_URL.fullmatch(url)
+            if not match:
+                raise HTTPException(
+                    400,
+                    "Google image inputs require a supported base64 data URL; remote image URLs are not supported.",
+                )
+            media_type, data = match.groups()
+            result.append({"inlineData": {"mimeType": media_type, "data": data}})
+        else:
+            raise HTTPException(400, "Unsupported multimodal content part.")
+    return result
 
 
 def base_url(provider_type: str, configured: Optional[str]) -> str:
@@ -72,7 +119,9 @@ def build_chat_request(
 
     if provider_type == "anthropic":
         system_text = "\n\n".join(
-            m["content"] for m in messages if m["role"] == "system"
+            m["content"] if isinstance(m["content"], str) else
+            "\n".join(p.get("text", "") for p in m["content"] if p.get("type") == "text")
+            for m in messages if m["role"] == "system"
         )
         # Anthropic wants user/assistant turns only, last turn must be user —
         # merge consecutive same-role turns into one.
@@ -80,10 +129,18 @@ def build_chat_request(
         for m in messages:
             if m["role"] not in ("user", "assistant"):
                 continue
+            content = _anthropic_parts(m["content"])
             if merged and merged[-1]["role"] == m["role"]:
-                merged[-1]["content"] += "\n\n" + m["content"]
+                previous = merged[-1]["content"]
+                if isinstance(previous, str) and isinstance(content, str):
+                    merged[-1]["content"] = previous + "\n\n" + content
+                else:
+                    merged[-1]["content"] = (
+                        ([{"type": "text", "text": previous}] if isinstance(previous, str) else previous)
+                        + ([{"type": "text", "text": content}] if isinstance(content, str) else content)
+                    )
             else:
-                merged.append({"role": m["role"], "content": m["content"]})
+                merged.append({"role": m["role"], "content": content})
         payload: dict[str, Any] = {
             "model": model,
             "messages": merged,
@@ -100,11 +157,14 @@ def build_chat_request(
         )
 
     if provider_type == "google":
-        system_parts = [{"text": m["content"]} for m in messages if m["role"] == "system"]
+        system_parts = [
+            part for m in messages if m["role"] == "system"
+            for part in _google_parts(m["content"])
+        ]
         contents = [
             {
                 "role": "user" if m["role"] == "user" else "model",
-                "parts": [{"text": m["content"]}],
+                "parts": _google_parts(m["content"]),
             }
             for m in messages
             if m["role"] in ("user", "assistant")

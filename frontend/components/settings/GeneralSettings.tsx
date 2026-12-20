@@ -36,6 +36,7 @@ export function GeneralSettings({ data, onSave }: GeneralSettingsProps) {
     enable_notifications: true,
     startup_model: "",
     default_mode: "auto",
+    idle_unload_minutes: 0,
     max_context_length: 4096,
     temperature: 0.7,
     top_p: 0.9,
@@ -239,7 +240,26 @@ export function GeneralSettings({ data, onSave }: GeneralSettingsProps) {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-          <Label className="text-sm text-foreground">Startup Model</Label>
+          <div>
+            <Label className="text-sm text-foreground">Idle Auto-Unload (minutes)</Label>
+            <p className="text-xs text-muted-foreground">0 = off. Unloads the model after idle time.</p>
+          </div>
+          <Input
+            type="number"
+            className="w-[160px] shrink-0 bg-card border-input"
+            min={0}
+            max={1440}
+            step={1}
+            value={Number(form.idle_unload_minutes ?? 0)}
+            onChange={(e) => update("idle_unload_minutes", Math.max(0, parseInt(e.target.value) || 0))}
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <div>
+            <Label className="text-sm text-foreground">Startup Model</Label>
+            <p className="text-xs text-muted-foreground">Not auto-loaded on startup — use Load in Models.</p>
+          </div>
           <Input
             className="w-[220px] shrink-0 bg-card border-input"
             placeholder="e.g. llama3:8b"

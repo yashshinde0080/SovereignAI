@@ -318,6 +318,27 @@ function Test-PortableBundle {
     $db = @(Get-ChildItem -LiteralPath $Path -Recurse -File -Force -ErrorAction SilentlyContinue -Filter 'sovereign*.db*')
     if ($db.Count -gt 0) { $problems.Add("a database was staged (should be created on first run): $($db[0].FullName)") }
 
+    # The frozen backend must carry its native runtimes. A bundle missing these
+    # lists every model as Ready and then fails on Load: GGUF answers "No module
+    # named 'llama_cpp'" (no llama.dll/ggml*.dll) and HF safetensors dies with
+    # WinError 126 on the first torch DLL. Staging from a stale build must fail
+    # here, not on the user's machine.
+    $internal = Join-Path $Path 'resources\backend\_internal'
+    if (Test-Path -LiteralPath $internal -PathType Container) {
+        if (-not (Test-Path -LiteralPath (Join-Path $internal 'torch\lib\c10.dll') -PathType Leaf)) {
+            $problems.Add('frozen backend is missing torch native DLLs (torch\lib\c10.dll) - HF model load would fail')
+        }
+        foreach ($runtime in @('llama_cpp', 'ik_llama_cpp')) {
+            $dlls = @(Get-ChildItem -LiteralPath (Join-Path $internal $runtime) -Recurse -File -Filter '*.dll' -ErrorAction SilentlyContinue)
+            if ($dlls.Count -eq 0) { $problems.Add("frozen backend is missing $runtime native DLLs - GGUF model load would fail") }
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $internal 'app\plugins\builtin') -PathType Container)) {
+            $problems.Add('frozen backend is missing builtin plugins (app\plugins\builtin)')
+        }
+    } else {
+        $problems.Add('frozen backend layout missing: resources\backend\_internal')
+    }
+
     foreach ($launcher in @('SovereignAI.bat')) {
         $lp = Join-Path $Path $launcher
         if (Test-Path -LiteralPath $lp -PathType Leaf) {

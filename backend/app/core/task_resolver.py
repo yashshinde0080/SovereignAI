@@ -18,6 +18,12 @@ _CAUSAL_FAMILIES = ("gpt", "llama", "qwen", "mistral", "mixtral", "gemma",
                     "starcoder", "stablelm", "bloom", "opt", "cohere", "rwkv",
                     "mamba", "jamba", "nemotron", "persimmon", "glm", "smollm",
                     "internlm", "exaone", "solar", "dbrx", "arcee", "helium")
+_VISION_FAMILIES = (
+    "llava", "qwen2_5_vl", "qwen2.5-vl", "qwen2.5_vl", "qwen2_vl", "qwen2-vl",
+    "qwen_vl", "qwen-vl", "minicpmv",
+    "mllama", "idefics", "paligemma", "internvl", "pixtral", "phi3_v",
+    "gemma3", "smolvlm", "fuyu",
+)
 
 
 class TaskResolver:
@@ -54,10 +60,17 @@ class TaskResolver:
         def is_masked_family() -> bool:
             return any(fam in model_type for fam in _MASKED_FAMILIES)
 
+        def is_vision_family() -> bool:
+            return any(fam in model_type or fam in " ".join(architectures).lower() for fam in _VISION_FAMILIES)
+
         # Mapping common architecture suffixes
         if not architectures:
              # Fallback if architectures is empty — infer from model_type
-             if is_masked_family():
+             if is_vision_family():
+                 task_category = "vision2seq"
+                 input_modality = "multimodal"
+                 is_generative = True
+             elif is_masked_family():
                  task_category = "masked_lm"
              elif any(fam in model_type for fam in _CAUSAL_FAMILIES):
                  task_category = "causal_lm"
@@ -79,7 +92,11 @@ class TaskResolver:
                 # Decoder-only models (Qwen3.5, etc.) use ForConditionalGeneration
                 # in their arch name but are NOT encoder-decoder — route them to
                 # causal_lm so they load via AutoModelForCausalLM, not Seq2Seq.
-                if is_encoder_decoder:
+                if is_vision_family():
+                    task_category = "vision2seq"
+                    input_modality = "multimodal"
+                    is_generative = True
+                elif is_encoder_decoder:
                     task_category = "seq2seq_lm"
                 else:
                     task_category = "causal_lm"
@@ -214,11 +231,31 @@ class TaskResolver:
             task_category = "causal_lm"
             is_generative = True
 
+        # Detect vision capabilities
+        supports_vision = input_modality in ("image", "multimodal")
+        vision_encoder = None
+        if supports_vision:
+            # Check for common vision encoder configs
+            if hasattr(config, "vision_config") and hasattr(config.vision_config, "model_type"):
+                vision_encoder = config.vision_config.model_type
+            elif hasattr(config, "visual_config") and hasattr(config.visual_config, "model_type"):
+                vision_encoder = config.visual_config.model_type
+            elif "clip" in model_type.lower():
+                vision_encoder = "clip"
+            elif "siglip" in model_type.lower():
+                vision_encoder = "siglip"
+            elif "llava" in model_type.lower():
+                vision_encoder = "clip"  # LLaVA typically uses CLIP
+
         return {
             "model_path": model_path,
             "architectures": architectures,
             "model_type": model_type,
             "task_type": task_category,
             "input_modality": input_modality,
-            "is_generative": is_generative
+            "multimodal_input": input_modality == "multimodal",
+            "is_generative": is_generative,
+            "supports_vision": supports_vision,
+            "vision_encoder": vision_encoder,
+            "context_window": getattr(config, "max_position_embeddings", None),
         }

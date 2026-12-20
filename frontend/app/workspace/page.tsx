@@ -53,7 +53,7 @@ export default function WorkspacePage() {
     try {
       const snap = await api.loadWorkspace(id);
       if (snap.model) {
-        await api.loadModel(snap.model, snap.mode || 'auto');
+        await api.loadModelById(snap.model, snap.mode || undefined);
         setCurrentModel(snap.model);
         if (snap.mode) setExecutionMode(snap.mode as "fullram" | "layerstream" | "auto");
         toast({ title: 'Model loaded', description: `${snap.model} restored from snapshot.` });

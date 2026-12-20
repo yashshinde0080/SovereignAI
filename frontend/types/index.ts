@@ -5,6 +5,54 @@ export interface RagSource {
   filename: string;
   /** Vector-store document id, used to fetch chunk previews. Absent on legacy messages. */
   document_id?: string;
+  /** Characters of document text actually injected into this prompt. */
+  chars?: number;
+  /** Pages used, e.g. ["1", "2"]. */
+  pages?: string[];
+  /** True when the injected document text was capped by the context budget. */
+  truncated?: boolean;
+}
+
+export interface ImageAttachment {
+  /** Small JPEG thumbnail; original bytes live in IndexedDB. */
+  id: string;
+  url: string;
+  /** Original filename */
+  filename: string;
+  /** MIME type */
+  mimeType: string;
+  /** File size in bytes */
+  size: number;
+}
+
+export interface DocumentAttachment {
+  /** Backend /v1/files id. Legacy RAG attachments may only have documentId. */
+  fileId?: string;
+  documentId?: string;
+  filename: string;
+  size: number;
+  /** Backend file kind: text | pdf | docx | image */
+  type?: string;
+  /** Text preview returned by POST /v1/files */
+  preview?: string;
+  /** Small image thumbnail data URL (for image chips/history) */
+  thumbnail?: string;
+  /** text | docx | pdf | pdf+ocr | vision | ocr */
+  method?: string;
+  /** e.g. "Text only: ..." when OCR was used instead of vision */
+  warning?: string;
+}
+
+export interface UploadedFile {
+  file_id: string;
+  filename: string;
+  type: string;
+  chars: number;
+  preview: string;
+  size: number;
+  mode: string;
+  method: string;
+  warning?: string | null;
 }
 
 export interface Message {
@@ -16,6 +64,10 @@ export interface Message {
   model?: string;
   /** Epoch ms stamp used for data_retention expiry. Absent on legacy messages (kept). */
   ts?: number;
+  /** Image attachments for multimodal messages */
+  images?: ImageAttachment[];
+  /** Documents indexed for RAG and attached to this message */
+  documents?: DocumentAttachment[];
 }
 
 export interface Model {
@@ -29,6 +81,29 @@ export interface Model {
   downloaded: boolean;
   modes_supported: string[];
   created_at?: string;
+}
+
+export type ModelLifecycleState = 'unloaded' | 'loading' | 'ready' | 'unloading';
+
+export interface LoadedModelInfo {
+  id: string;
+  mode: string | null;
+  state: ModelLifecycleState;
+  size?: Record<string, unknown>;
+  loaded_at?: number | null;
+}
+
+export interface ModelLifecycleStatus {
+  state: ModelLifecycleState;
+  loaded: boolean;
+  model: string | null;
+  mode: string | null;
+  target_mode: string | null;
+  loaded_at: number | null;
+  ram_usage?: Record<string, unknown>;
+  ram?: { rss_mb: number | null; available_gb: number | null };
+  idle_unload_minutes: number;
+  loaded_models: LoadedModelInfo[];
 }
 
 export interface SystemStatus {

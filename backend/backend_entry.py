@@ -13,6 +13,25 @@ import traceback
 from pathlib import Path
 
 
+class _Tee:
+    """Duplicate every write to the console stream and the log file."""
+
+    def __init__(self, *streams):
+        self._streams = streams
+
+    def write(self, text):
+        for stream in self._streams:
+            stream.write(text)
+        return len(text)
+
+    def flush(self):
+        for stream in self._streams:
+            try:
+                stream.flush()
+            except (OSError, ValueError):
+                pass
+
+
 def _data_root() -> Path:
     env = os.environ.get("SOVEREIGN_DATA_ROOT")
     if env:
@@ -46,6 +65,20 @@ def main() -> int:
     os.environ["SOVEREIGN_DATA_ROOT"] = str(root)
     log_dir = root / "workspace" / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
+
+    # Frozen only: the packaged backend's console is invisible when Electron
+    # spawns it, and a boot that dies before logging is configured would leave
+    # nothing behind. Mirror stdout+stderr into data\logs\backend.log.
+    if getattr(sys, "frozen", False):
+        try:
+            _log = open(log_dir / "backend.log", "a", encoding="utf-8", buffering=1)
+        except OSError:
+            _log = None
+        if _log is not None:
+            _log.write(f"\n=== {__import__('datetime').datetime.now().isoformat(timespec='seconds')} "
+                       f"backend start (data={root})\n")
+            sys.stdout = _Tee(sys.stdout, _log)
+            sys.stderr = _Tee(sys.stderr, _log)
 
     from app.config import settings
     from app.lib.server_lifecycle import (

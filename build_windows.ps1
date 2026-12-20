@@ -377,21 +377,47 @@ try {
                 Invoke-Exe "python" @("-m", "venv", $BuildVenv) -Stage "create build venv"
                 Invoke-Exe $VenvPython @("-m", "pip", "install", "--upgrade", "pip") -Stage "pip upgrade"
                 Invoke-Exe $VenvPython @("-m", "pip", "install", "torch==2.5.1", "--index-url", "https://download.pytorch.org/whl/cpu") -Stage "install CPU torch"
-                try {
-                    Invoke-Exe $VenvPython @("-m", "pip", "install", "-r", (Join-Path $BackendDir "requirements.txt")) -Stage "install requirements"
-                } catch {
-                    # ik-llama-cpp-python has no prebuilt Windows wheel; it is an
-                    # optional GGUF fallback for architectures transformers cannot load.
-                    Write-Report "requirements install failed ($($_.Exception.Message)); retrying without the optional GGUF fallbacks"
-                    $filtered = Join-Path $BuildDir "_requirements_nogguf.txt"
-                    Get-Content (Join-Path $BackendDir "requirements.txt") |
-                        Where-Object { $_ -notmatch "llama-cpp-python|ik-llama-cpp-python|llmfit" } |
-                        Set-Content $filtered
-                    Invoke-Exe $VenvPython @("-m", "pip", "install", "-r", $filtered) -Stage "install requirements (filtered)"
-                }
             } else {
                 Write-Report "reusing build venv: $BuildVenv"
             }
+
+            # GGUF runtimes, prebuilt only. `pip install llama-cpp-python` builds
+            # the 74 MB sdist from source and dies on Windows MAX_PATH
+            # (vendor/llama.cpp/tools/ui/... nested ~200 chars), which used to
+            # fall through to a requirements set with BOTH runtimes stripped —
+            # so the frozen backend answered every GGUF load with "No module
+            # named 'llama_cpp'" and only HF checkpoints worked. The release
+            # wheels need no compiler. Idempotent, so it also repairs an
+            # already-existing build venv.
+            Invoke-Exe $VenvPython @(
+                "-m", "pip", "install", "--upgrade",
+                "https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.35/llama_cpp_python-0.3.35-py3-none-win_amd64.whl",
+                "ik-llama-cpp-python==0.1.5"
+            ) -Stage "install GGUF runtimes (prebuilt wheels)"
+
+            try {
+                Invoke-Exe $VenvPython @("-m", "pip", "install", "-r", (Join-Path $BackendDir "requirements.txt")) -Stage "install requirements"
+            } catch {
+                # llmfit is only a fit-scoring nicety; never lose the GGUF
+                # runtimes over it (they are already installed above).
+                Write-Report "requirements install failed ($($_.Exception.Message)); retrying without the optional fit scorer"
+                $filtered = Join-Path $BuildDir "_requirements_nollmfit.txt"
+                Get-Content (Join-Path $BackendDir "requirements.txt") |
+                    Where-Object { $_ -notmatch "^\s*llmfit" } |
+                    Set-Content $filtered
+                Invoke-Exe $VenvPython @("-m", "pip", "install", "-r", $filtered) -Stage "install requirements (filtered)"
+            }
+
+            # Contract check: a bundle without these can only run HF
+            # checkpoints, and that failure shows up at model-load time on the
+            # user's machine, not here. Fail the build instead. Probe each in
+            # its own process: both wheels ship llama.dll/ggml.dll, so importing
+            # the second one in the same process always dies with WinError 127
+            # (the app imports them one at a time, via try/except).
+            foreach ($mod in @("llama_cpp", "ik_llama_cpp")) {
+                Invoke-Exe $VenvPython @("-c", "import $mod") -Stage "GGUF runtime check ($mod)"
+            }
+            Write-Report "GGUF runtimes : llama-cpp-python + ik-llama-cpp-python importable"
 
             Invoke-Exe $VenvPython @("-m", "pip", "install", "--upgrade", "pyinstaller") -Stage "install pyinstaller"
 

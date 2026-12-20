@@ -9,9 +9,12 @@ NOTE: TestClient is used WITHOUT a context manager on purpose (no lifespan —
 see test_app_smoke.py). app.state attributes are wired explicitly instead.
 """
 import json
+import base64
+import io
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app.main import app
 
@@ -154,3 +157,40 @@ def test_chat_stream_engine_error_still_emits_done(client, wire_engine):
     assert payloads[-1] == "[DONE]"
     chunks = [json.loads(p) for p in payloads[:-1]]
     assert chunks[-1]["choices"][0]["finish_reason"] == "error"
+
+
+def test_local_vision_model_receives_validated_image(client, wire_engine):
+    engine = _FakeEngine()
+    engine.task_metadata = {
+        "supports_vision": True,
+        "multimodal_input": True,
+        "input_modality": "multimodal",
+        "is_generative": True,
+    }
+    wire_engine(engine)
+    image = io.BytesIO()
+    Image.new("RGB", (3, 2), "blue").save(image, format="PNG")
+    image_url = "data:image/png;base64," + base64.b64encode(image.getvalue()).decode()
+
+    response = client.post("/v1/chat/completions", json={
+        "messages": [{"role": "user", "content": [
+            {"type": "text", "text": "What is shown?"},
+            {"type": "image_url", "image_url": {"url": image_url}},
+        ]}],
+    })
+    assert response.status_code == 200
+    input_data, _ = engine.calls[0]
+    assert input_data["prompt"]
+    assert input_data["images"][0].size == (3, 2)
+
+
+def test_chat_does_not_assume_unknown_model_supports_vision(client, wire_engine):
+    engine = wire_engine(_FakeEngine())
+    response = client.post("/v1/chat/completions", json={
+        "messages": [{"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": "https://example.invalid/image.png"}},
+        ]}],
+    })
+    assert response.status_code == 400
+    assert "not verified" in response.json()["error"]["message"]
+    assert engine.calls == []

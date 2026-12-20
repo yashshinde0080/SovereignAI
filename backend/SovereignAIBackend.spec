@@ -33,7 +33,7 @@ STRIP_CUDA = os.environ.get("SOVEREIGN_STRIP_CUDA") == "1"
 # which static analysis cannot follow; without the full submodule list the
 # frozen app dies on the first model load.
 hiddenimports = []
-for _pkg in ("app", "uvicorn", "limits", "transformers", "sentence_transformers"):
+for _pkg in ("app", "uvicorn", "limits", "transformers", "sentence_transformers", "llama_cpp", "ik_llama_cpp"):
     try:
         hiddenimports += collect_submodules(_pkg)
     except Exception as exc:  # pragma: no cover - build-time diagnostic only
@@ -86,7 +86,8 @@ except Exception as exc:
 datas = []
 for _dist in (
     "transformers", "tokenizers", "sentence_transformers", "huggingface_hub",
-    "safetensors", "faiss-cpu", "gguf", "numpy", "torch", "packaging",
+    "safetensors", "faiss-cpu", "gguf", "llama-cpp-python", "ik-llama-cpp-python",
+    "numpy", "torch", "packaging", "accelerate",
     "filelock", "regex", "requests", "tqdm", "pyyaml", "bcrypt", "slowapi",
 ):
     try:
@@ -98,6 +99,19 @@ try:
     datas += collect_data_files("sentence_transformers")
 except Exception:
     pass
+
+# Builtin plugins ship as source files: PluginManager loads them by path
+# (importlib.util.spec_from_file_location), which import analysis cannot see,
+# so a frozen build silently lost pdf_ingestion and every PDF upload answered
+# 503 "PDF plugin not available".
+_builtin_plugins = os.path.join(BACKEND_DIR, "app", "plugins", "builtin")
+if os.path.isdir(_builtin_plugins):
+    datas += [
+        (os.path.join(_builtin_plugins, _f), os.path.join("app", "plugins", "builtin"))
+        for _f in os.listdir(_builtin_plugins) if _f.endswith(".py")
+    ]
+else:  # pragma: no cover - build-time diagnostic only
+    print(f"[spec] WARNING: builtin plugin directory not found: {_builtin_plugins}")
 
 # --------------------------------------------------------------------------- #
 # Excludes — packages this application never imports, several of them
@@ -134,8 +148,12 @@ a = Analysis(
 _LINKTIME_EXT = (".lib", ".h", ".hpp", ".hxx", ".cuh", ".cmake", ".pdb", ".exp", ".c", ".cpp", ".pyi")
 _CUDA_MARKERS = (
     "cudnn", "cublas", "cufft", "curand", "cusolver", "cusparse", "nccl",
-    "nvrtc", "nvjitlink", "cupti", "torch_cuda", "nvtoolext", "cudart", "shm.dll",
+    "nvrtc", "nvjitlink", "cupti", "torch_cuda", "nvtoolext", "cudart",
 )
+# NOTE: never add "shm.dll" here — it is torch's shared-memory DLL (a CPU
+# dependency of torch_python.dll). Dropping it made every `import torch` in the
+# frozen backend fail with WinError 126, which broke model loading (local AND
+# cloud) while /health kept answering.
 
 
 def _runtime_artifact(dest: str) -> bool:

@@ -14,7 +14,7 @@ import { useStore } from '@/store';
 import { Plus, RefreshCw, HardDrive, Cloud } from 'lucide-react';
 
 export default function ModelsPage() {
-  const { models, loading, loadingId, refresh, loadModel, unloadModel, deleteModel, downloadModel, downloadStatus } = useModels();
+  const { models, loading, loadingId, modelStatus, refresh, loadModel, unloadModel, deleteModel, downloadModel, downloadStatus } = useModels();
   const { currentModel } = useStore();
   const [downloadModalOpen, setDownloadModalOpen] = useState(false);
   // Provider add/toggle/delete refreshes the cloud model list (live provider fetch).
@@ -46,7 +46,48 @@ export default function ModelsPage() {
         </TabsList>
 
         {/* Offline: local models on disk, run via FullRAM / LayerStream */}
-        <TabsContent value="offline" className="space-y-6">
+        <TabsContent value="offline" className="space-y-3">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0">
+              <div>
+                <CardTitle>Loaded Models <span className="text-sm font-normal text-muted-foreground">(docker ps)</span></CardTitle>
+                <CardDescription>
+                  State: {modelStatus?.state ?? (currentModel ? 'ready' : 'unloaded')}
+                  {modelStatus?.target_mode ? ` · next load mode: ${modelStatus.target_mode}` : ''}
+                  {modelStatus?.idle_unload_minutes ? ` · idle unload: ${modelStatus.idle_unload_minutes} min` : ''}
+                </CardDescription>
+              </div>
+              <Button variant="outline" size="sm" onClick={refresh} disabled={loading}>
+                <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
+                Refresh
+              </Button>
+            </CardHeader>
+            <CardContent>
+              {modelStatus?.loaded_models?.length ? (
+                <div className="space-y-2">
+                  {modelStatus.loaded_models.map((m) => (
+                    <div key={m.id} className="flex items-center justify-between gap-4 rounded-lg bg-muted/40 p-3 text-sm">
+                      <div className="min-w-0">
+                        <p className="font-medium truncate">{m.id}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {m.mode || 'auto'} · {m.state} · RAM {Number(m.size?.ram_gb ?? 0).toFixed(1)} GB
+                          {m.loaded_at ? ` · loaded ${new Date(m.loaded_at * 1000).toLocaleTimeString()}` : ''}
+                        </p>
+                      </div>
+                      <Button size="sm" variant="destructive" onClick={() => unloadModel()} disabled={loading}>
+                        Unload
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  No model loaded. Click Load on a model below.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0">
               <div>
@@ -70,6 +111,7 @@ export default function ModelsPage() {
               <ModelTable
                 models={models}
                 currentModel={currentModel}
+                modelState={modelStatus?.state}
                 onLoad={loadModel}
                 onUnload={unloadModel}
                 onDelete={deleteModel}

@@ -29,7 +29,7 @@ const CLOUD_MODE: { id: string; label: string; icon: React.ElementType; descript
 };
 
 export function ModeSwitcher() {
-  const { systemStatus, setSystemStatus, setSettingsOpen } = useStore();
+  const { systemStatus, setSettingsOpen } = useStore();
   const [switching, setSwitching] = useState(false);
   const { toast } = useToast();
 
@@ -43,14 +43,11 @@ export function ModeSwitcher() {
 
     setSwitching(true);
     try {
-      const result = await api.switchMode(mode);
-      setSystemStatus({
-        ...systemStatus!,
-        current_mode: result.mode
-      });
+      // Engine dropdown change only sets the target mode for the next explicit Load.
+      await api.switchMode(mode);
       toast({
-        title: 'Mode switched',
-        description: `Now using ${mode} mode`,
+        title: 'Target mode set',
+        description: `${mode} will be used the next time you Load a model.`,
       });
     } catch (error) {
       toast({

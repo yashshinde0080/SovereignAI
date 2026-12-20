@@ -209,8 +209,23 @@ class EngineFactory:
                 )
             else:
                 suggested = self.memory_manager.suggest_mode(model_size)
-            if suggested == "layerstream" and not is_generative:
+            if suggested == "layerstream" and task_metadata.get("supports_vision"):
+                mode = "fullram"
+            elif suggested == "layerstream" and not is_generative:
                 # Fallback to fullram for non-generative tasks if layerstream suggested
+                mode = "fullram"
+            elif (suggested == "layerstream"
+                  and engine_model_path_str.endswith((".gguf", ".gguf.enc"))
+                  and not _transformers_reads_checkpoint(model_path.parent)):
+                # LayerStream splits by loading the checkpoint through
+                # transformers; a GGUF whose arch this install predates (e.g.
+                # qwen35) can only be read by llama.cpp, so a "layerstream"
+                # pick here dies in the splitter before any layer is written.
+                # fullram hands the file to llama.cpp instead.
+                logger.info(
+                    "LOAD: %s is a GGUF transformers cannot read; fullram instead of layerstream",
+                    model_path.name,
+                )
                 mode = "fullram"
             else:
                 mode = suggested
@@ -218,6 +233,9 @@ class EngineFactory:
             if mode == "insufficient":
                 raise RuntimeError("Insufficient memory for any execution mode")
         
+        if mode == "layerstream" and task_metadata.get("supports_vision"):
+            raise ValueError("Vision models require FullRAM; LayerStream does not support image processors.")
+
         # Read quant_method from model metadata (set during download).
         # Maps GGUF quant strings (Q4_K_M, Q5_K_M, Q8_0) to quant_method="gguf".
         quant_method = "none"

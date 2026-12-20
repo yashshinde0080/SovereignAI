@@ -153,6 +153,47 @@ def test_google_request_translation():
     assert payload["systemInstruction"] == {"parts": [{"text": "Be brief."}]}
 
 
+def test_image_request_translation_uses_provider_shapes():
+    message = {
+        "role": "user",
+        "content": [
+            {"type": "text", "text": "Describe it"},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,aGVsbG8="}},
+        ],
+    }
+    common = {
+        "messages": [message],
+        "model": "vision-model",
+        "max_tokens": 50,
+        "temperature": 0.2,
+        "top_p": 1,
+        "stream": False,
+        "api_key": "test-key",
+    }
+    _, _, openai_payload = providers.build_chat_request(
+        "openai", base="https://api.openai.com/v1", **common,
+    )
+    assert openai_payload["messages"] == [message]
+
+    _, _, anthropic_payload = providers.build_chat_request(
+        "anthropic", base="https://api.anthropic.com", **common,
+    )
+    assert anthropic_payload["messages"][0]["content"] == [
+        {"type": "text", "text": "Describe it"},
+        {"type": "image", "source": {
+            "type": "base64", "media_type": "image/png", "data": "aGVsbG8=",
+        }},
+    ]
+
+    _, _, google_payload = providers.build_chat_request(
+        "google", base="https://generativelanguage.googleapis.com", **common,
+    )
+    assert google_payload["contents"][0]["parts"] == [
+        {"text": "Describe it"},
+        {"inlineData": {"mimeType": "image/png", "data": "aGVsbG8="}},
+    ]
+
+
 def test_custom_provider_requires_base_url():
     with pytest.raises(ValueError):
         providers.base_url("custom", "")

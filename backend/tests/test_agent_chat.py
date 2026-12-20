@@ -351,11 +351,11 @@ def test_chat_without_model_and_without_agent_preference_explains_what_to_do(cli
     })
     assert r.status_code == 400
     assert "No model loaded" in r.json()["error"]["message"]
-    assert "Agents" in r.json()["error"]["message"]
+    assert "Load a model" in r.json()["error"]["message"]
     assert engine.calls == []
 
 
-def test_chat_loads_agent_preferred_model_when_none_loaded(client, wired):
+def test_chat_does_not_autoload_agent_preferred_model(client, wired):
     svc, _ = wired
     agent = svc.get_agent("agent_ceo")
     agent["preferred_model"] = "fake-model"
@@ -378,12 +378,12 @@ def test_chat_loads_agent_preferred_model_when_none_loaded(client, wired):
         "messages": [{"role": "user", "content": "hi"}],
         "agent_id": "agent_ceo",
     })
-    assert r.status_code == 200
-    assert app.state.model_manager.loads == [("fake-model", "auto")]
-    assert "Chief Executive Officer" in loaded.calls[0][0]
+    assert r.status_code == 400
+    assert app.state.model_manager.loads == []
+    assert loaded.calls == []
 
 
-def test_chat_reports_agent_preferred_model_load_failure(client, wired):
+def test_chat_reports_no_model_without_autoloading_preference(client, wired):
     svc, _ = wired
     agent = svc.get_agent("agent_ceo")
     agent["preferred_model"] = "missing-model"
@@ -397,7 +397,8 @@ def test_chat_reports_agent_preferred_model_load_failure(client, wired):
         "agent_id": "agent_ceo",
     })
     assert r.status_code == 400
-    assert "missing-model" in r.json()["error"]["message"]
+    assert "No model loaded" in r.json()["error"]["message"]
+    assert app.state.model_manager.loads == []
 
 
 def test_active_agent_used_when_no_agent_id_given(client, wired):

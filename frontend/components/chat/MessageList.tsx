@@ -8,6 +8,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { motion, AnimatePresence } from 'framer-motion';
 import { DocumentViewerModal } from './DocumentViewerModal';
+import NextImage from 'next/image';
 
 interface MessageListProps {
   messages: Message[];
@@ -178,7 +179,49 @@ const MessageItem = memo(function MessageItem({
           </button>
         )}
         {message.role === 'user' ? (
-          <p className="whitespace-pre-wrap">{message.content}</p>
+          <>
+            {message.images && message.images.length > 0 && (
+              <div className="mb-2 flex flex-wrap gap-2">
+                {message.images.map((image) => (
+                  <NextImage
+                    key={image.id}
+                    src={image.url}
+                    alt={image.filename}
+                    title={image.filename}
+                    width={256}
+                    height={256}
+                    unoptimized
+                    className="max-h-64 max-w-64 rounded-lg border border-white/20 object-contain"
+                  />
+                ))}
+              </div>
+            )}
+            {message.documents && message.documents.length > 0 && (
+              <div className="mb-2 flex flex-wrap gap-1.5">
+                {message.documents.map((document, docIndex) => (
+                  <span key={document.fileId || document.documentId || docIndex} title={document.preview || document.filename} className="inline-flex max-w-full items-center gap-1.5 rounded-md bg-primary-foreground/10 px-2 py-1 text-xs">
+                    {document.thumbnail ? (
+                      <NextImage
+                        src={document.thumbnail}
+                        alt={document.filename}
+                        width={24}
+                        height={24}
+                        unoptimized
+                        className="h-6 w-6 rounded object-cover"
+                      />
+                    ) : (
+                      <FileText className="h-3.5 w-3.5 shrink-0" />
+                    )}
+                    <span className="truncate">{document.filename}</span>
+                    {document.size > 0 && (
+                      <span className="opacity-70">{document.size < 1024 * 1024 ? `${Math.max(1, Math.round(document.size / 1024))} KB` : `${(document.size / 1024 / 1024).toFixed(1)} MB`}</span>
+                    )}
+                  </span>
+                ))}
+              </div>
+            )}
+            {message.content && <p className="whitespace-pre-wrap">{message.content}</p>}
+          </>
         ) : (
           <>
           {!message.content.trim() &&
@@ -215,10 +258,16 @@ const MessageItem = memo(function MessageItem({
                 key={source.filename}
                 onClick={() => onViewSource(source)}
                 className="inline-flex items-center gap-1 rounded-full bg-primary/10 border border-primary/20 pl-2 pr-2.5 py-0.5 text-xs text-primary hover:bg-primary/20 hover:border-primary/40 transition-colors cursor-pointer"
-                title={`View ${source.filename}`}
+                title={`View ${source.filename}${source.chars ? ` — ${source.chars.toLocaleString()} chars injected` : ''}${source.pages?.length ? `, pages ${source.pages.join(', ')}` : ''}${source.truncated ? ' (truncated to fit context)' : ''}`}
               >
                 <FileText className="h-3 w-3 shrink-0" />
                 <span className="max-w-[180px] truncate font-medium">{source.filename}</span>
+                {source.chars ? (
+                  <span className="opacity-70 whitespace-nowrap">
+                    {source.pages?.length ? `p.${source.pages[0]}${source.pages.length > 1 ? `-${source.pages[source.pages.length - 1]}` : ''} · ` : ''}
+                    {source.chars >= 1000 ? `${(source.chars / 1000).toFixed(1)}k` : source.chars} chars
+                  </span>
+                ) : null}
               </button>
             ))}
           </div>

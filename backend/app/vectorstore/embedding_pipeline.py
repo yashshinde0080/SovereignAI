@@ -84,7 +84,9 @@ class EmbeddingPipeline:
             )
             raise
         except Exception as e:
-            logger.error(f"Failed to load embedding model: {e}")
+            # exception, not error: a failed load must leave a full traceback in
+            # data\logs\backend.log (the frozen backend has no visible console).
+            logger.exception(f"Failed to load embedding model: {e}")
             raise
 
     def embed_texts(self, texts: List[str],

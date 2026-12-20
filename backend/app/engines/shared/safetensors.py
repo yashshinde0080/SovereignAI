@@ -44,7 +44,12 @@ def ensure_safetensors(model_path: str) -> None:
         # and force contiguity (torch.load can return transposed views) — both
         # of which save_file rejects.
         state_dict = {k: v.clone().contiguous() for k, v in state_dict.items()}
-        save_file(state_dict, model_dir / "model.safetensors")
+        # transformers rejects safetensors without `format` in its metadata
+        # (modeling_utils.load_state_dict: metadata.get("format")). A bare
+        # save_file() writes no metadata, so the converted file failed with
+        # "'NoneType' object has no attribute 'get'" and .bin-only repos
+        # stayed unloadable. save_pretrained() writes {"format": "pt"}.
+        save_file(state_dict, model_dir / "model.safetensors", metadata={"format": "pt"})
     except Exception as e:
         logger.warning("[safetensors] Conversion failed, leaving original weights. "
                        "Model may not load on torch < 2.6. Error: %s", e)
@@ -70,4 +75,11 @@ if __name__ == "__main__":
         assert loaded["w"].tolist() == [[1.0, 2.0], [3.0, 4.0]]
         assert loaded["tied"].tolist() == [[1.0, 2.0], [3.0, 4.0]]
         assert loaded["t"].tolist() == [[1.0, 3.0], [2.0, 4.0]]
+        # transformers refuses safetensors lacking {"format": "pt"} metadata;
+        # assert on it here so this self-check catches the regression that a
+        # bare save_file() caused (metadata.get("format") -> NoneType.get).
+        from safetensors import safe_open
+
+        with safe_open(d / "model.safetensors", framework="pt") as f:
+            assert f.metadata().get("format") == "pt", f.metadata()
         print("ok")

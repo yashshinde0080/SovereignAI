@@ -73,11 +73,11 @@ function ConsoleContent() {
           <Alert className="bg-destructive/10 border-destructive/20">
             <AlertCircle className="h-4 w-4 text-destructive" />
             <AlertDescription className="text-destructive">
-              No model is currently loaded. Please load a model to begin execution tasks.
+              No model loaded. Sending is blocked until you load a model.
             </AlertDescription>
           </Alert>
           <Link href="/models" className="mt-4 block">
-            <Button className="w-full">Select & Load a Task Model</Button>
+            <Button className="w-full">Load a model</Button>
           </Link>
         </Card>
       </div>
@@ -102,9 +102,9 @@ function ConsoleContent() {
   const activeIsGen = isGenerative || systemStatus?.is_generative || isCausalTask || (activeTask === 'unknown' && hasChatPattern) || (activeTask === 'unknown' && activeModel !== "Unknown Model");
 
   return (
-    <div className="flex flex-col h-full space-y-4">
+    <div className="flex flex-col flex-1 min-h-0 gap-4 w-full max-w-5xl mx-auto">
       {/* Top Status Bar Change */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between shrink-0">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <Terminal className="h-6 w-6" />

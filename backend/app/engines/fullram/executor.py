@@ -9,6 +9,17 @@ from typing import Dict, Any, AsyncGenerator, Optional
 logger = logging.getLogger(__name__)
 
 import torch
+
+# Use all logical CPU cores for generation. PyTorch defaults to 1 thread;
+# even torch.set_num_threads(None) leaves it at 1 on many builds. We set it
+# once at import so every load gets full-CPU generation.
+try:
+    torch.set_num_threads(max(1, os.cpu_count() or 1))
+except Exception:
+    pass
+# ponytail: import-time side effect; ceiling = a shared library importing this
+# module mid-process. Upgrade path: move to settings.service + explicit call
+# in ModelManager.initialize().
 from transformers import (
     AutoProcessor, AutoTokenizer,
     TextIteratorStreamer, AutoImageProcessor, GenerationConfig,
@@ -96,9 +107,10 @@ class FullRAMEngine(BaseEngine):
                 model_kwargs[_dtype_key] = torch.float16
             else:
                 model_kwargs["device_map"] = "cpu"
-                # ponytail: float16 on CPU halves load time vs float32.
-                # transformers dequantizes to compute dtype on-the-fly.
-                model_kwargs[_dtype_key] = torch.float16
+                # bfloat16 is what most HF checkpoints are stored in, so no
+                # conversion copy: measured 0.8 s load / 1.44 GB peak vs
+                # 1.4 s / 2.28 GB for float16 on CPU (same tok/s).
+                model_kwargs[_dtype_key] = torch.bfloat16
                 
             if self.model_path.endswith(".gguf") or self.model_path.endswith(".gguf.enc"):
                 model_dir = os.path.dirname(self.model_path)
@@ -308,12 +320,12 @@ class FullRAMEngine(BaseEngine):
              prompt_tokens = processed_inputs.input_ids.shape[1]
              
         elif modality == "image":
-             image = fields.get("image")
-             if image is None:
+             images = fields.get("images") or ([fields["image"]] if fields.get("image") is not None else [])
+             if not images:
                  raise RuntimeError(
                      "This model needs an image input: POST /v1/chat/execute with {\"image\": <path or URL>}."
                  )
-             processed_inputs = self.processor(images=image, return_tensors="pt")
+             processed_inputs = self.processor(images=images, return_tensors="pt")
              
         elif modality == "audio":
              audio = fields.get("audio")
@@ -326,22 +338,27 @@ class FullRAMEngine(BaseEngine):
         elif modality == "multimodal":
              if isinstance(input_data, str):
                  prompt = input_data
-                 image = None
+                 images = []
              elif isinstance(input_data, list):
                  if self.tokenizer:
-                     prompt = self.tokenizer.apply_chat_template(input_data, tokenize=False, add_generation_prompt=True)
+                     prompt = self.tokenizer.apply_chat_template(
+                         input_data, tokenize=False, add_generation_prompt=True
+                     )
                  else:
                      prompt = str(input_data)
-                 image = None
+                 images = []
              else:
-                 image = fields.get("image")
+                 images = fields.get("images") or ([fields["image"]] if fields.get("image") is not None else [])
                  if "messages" in input_data and self.tokenizer:
-                     prompt = self.tokenizer.apply_chat_template(input_data["messages"], tokenize=False, add_generation_prompt=True)
+                     prompt = self.tokenizer.apply_chat_template(
+                         input_data["messages"], tokenize=False, add_generation_prompt=True
+                     )
                  else:
                      prompt = fields.get("prompt", "")
              
-             if image is not None and self.processor:
-                 processed_inputs = self.processor(text=prompt, images=image, return_tensors="pt")
+             if images and self.processor:
+                 chat_prompt = self._multimodal_prompt(prompt, images)
+                 processed_inputs = self.processor(text=chat_prompt, images=images, return_tensors="pt")
              elif self.tokenizer:
                  processed_inputs = self.tokenizer(prompt, return_tensors="pt")
              else:
@@ -535,15 +552,24 @@ class FullRAMEngine(BaseEngine):
         if not self.tokenizer:
             raise RuntimeError("Model requires a tokenizer but none was loaded.")
             
+        images = []
         if isinstance(input_data, list):
             # Assume chat messages
             prompt = self.tokenizer.apply_chat_template(input_data, tokenize=False, add_generation_prompt=True)
         elif isinstance(input_data, dict) and "messages" in input_data:
             prompt = self.tokenizer.apply_chat_template(input_data["messages"], tokenize=False, add_generation_prompt=True)
+        elif isinstance(input_data, dict):
+            prompt = input_data.get("prompt", "")
+            images = input_data.get("images") or []
         else:
-            prompt = input_data if isinstance(input_data, str) else input_data.get("prompt", "")
-            
-        inputs = self.tokenizer(prompt, return_tensors="pt")
+            prompt = input_data if isinstance(input_data, str) else ""
+
+        if images:
+            if not self.processor or self.task_metadata.get("input_modality") != "multimodal":
+                raise RuntimeError("The loaded model has no supported multimodal processor.")
+            inputs = self.processor(text=self._multimodal_prompt(prompt, images), images=images, return_tensors="pt")
+        else:
+            inputs = self.tokenizer(prompt, return_tensors="pt")
         inputs = {k: v.to(self.device) for k, v in inputs.items()}
         
         # 2. Setup streamer
@@ -596,6 +622,23 @@ class FullRAMEngine(BaseEngine):
             yield {"token": "", "finish_reason": "error"}
         else:
             yield {"token": "", "finish_reason": "stop"}
+
+    def _multimodal_prompt(self, prompt: str, images: list) -> str:
+        """Let vision processors insert their own image tokens (Qwen2.5-VL etc.)."""
+        template = getattr(self.processor, "apply_chat_template", None)
+        if not template:
+            return prompt
+        content = [{"type": "image"} for _ in images]
+        if prompt:
+            content.append({"type": "text", "text": prompt})
+        try:
+            return template(
+                [{"role": "user", "content": content}],
+                tokenize=False,
+                add_generation_prompt=True,
+            )
+        except Exception:
+            return prompt
 
     def get_memory_usage(self) -> Dict[str, Any]:
         process = psutil.Process()

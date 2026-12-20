@@ -10,11 +10,13 @@ import type {
   Hardware,
   Message,
   Model,
+  ModelLifecycleStatus,
   QueryResult,
   Recommendation,
   SettingsMap,
   SystemStatus,
   TaskResult,
+  UploadedFile,
   WorkspaceSnapshot,
 } from '@/types';
 import { API_BASE } from '@/lib/apiBase';
@@ -54,7 +56,11 @@ class ApiClient {
 
     if (!response.ok) {
       const error = await response.json().catch(() => ({ detail: 'Request failed' }));
-      throw new Error(error.detail || error?.error?.message || 'Request failed');
+      const detail = error?.detail;
+      const message = typeof detail === 'string'
+        ? detail
+        : detail?.error?.message || detail?.message || error?.error?.message || 'Request failed';
+      throw new Error(message);
     }
 
     return response.json();
@@ -93,6 +99,25 @@ class ApiClient {
     return this.request('/v1/models/unload', { method: 'POST' });
   }
 
+  /** Model ids may contain "/" (e.g. "Qwen/Qwen2.5-0.5B-Instruct"); encode per segment. */
+  private modelPath(model: string): string {
+    return model.split('/').map(encodeURIComponent).join('/');
+  }
+
+  async getModelStatus(): Promise<ModelLifecycleStatus> {
+    return this.request('/v1/models/status');
+  }
+
+  /** Explicit load: POST /v1/models/{id}/load. No mode = use target/default mode. */
+  async loadModelById(model: string, mode?: string) {
+    const query = mode && mode !== 'auto' ? `?mode=${encodeURIComponent(mode)}` : '';
+    return this.request(`/v1/models/${this.modelPath(model)}/load${query}`, { method: 'POST' });
+  }
+
+  async unloadModelById(model: string) {
+    return this.request(`/v1/models/${this.modelPath(model)}/unload`, { method: 'POST' });
+  }
+
   async pullModel(model: string, quant: string) {
     return this.request('/v1/models/pull', {
       method: 'POST',
@@ -127,7 +152,13 @@ class ApiClient {
     });
   }
 
-  async switchMode(mode: string): Promise<{ mode: string }> {
+  async switchMode(mode: string): Promise<{
+    status: string;
+    target_mode: string;
+    model: string | null;
+    mode: string | null;
+    reloaded: boolean;
+  }> {
     return this.request(`/v1/chat/mode/switch?mode=${mode}`, {
       method: 'POST',
     });
@@ -146,21 +177,65 @@ class ApiClient {
     return this.request('/v1/rag/documents');
   }
 
-  async uploadDocument(file: File) {
-    const formData = new FormData();
-    formData.append('file', file);
-
-    const response = await fetch(`${this.baseUrl}/v1/rag/upload`, {
-      method: 'POST',
-      headers: authHeaders(),
-      body: formData,
+  /** Upload a chat attachment to /v1/files (FormData; browser sets the boundary). */
+  async uploadFile(
+    file: File,
+    onProgress?: (progress: number) => void,
+  ): Promise<UploadedFile> {
+    return new Promise((resolve, reject) => {
+      const request = new XMLHttpRequest();
+      request.open('POST', `${this.baseUrl}/v1/files`);
+      for (const [name, value] of Object.entries(authHeaders())) request.setRequestHeader(name, value);
+      request.upload.onprogress = (event) => {
+        if (event.lengthComputable) onProgress?.(Math.round(event.loaded / event.total * 100));
+      };
+      request.onerror = () => reject(new Error('Upload network error'));
+      request.onabort = () => reject(new Error('Upload cancelled'));
+      request.onload = () => {
+        let body: Record<string, unknown> = {};
+        try { body = JSON.parse(request.responseText); } catch { /* report status below */ }
+        if (request.status < 200 || request.status >= 300) {
+          const error = body?.error as Record<string, unknown> | undefined;
+          const detail = error?.message ?? body?.detail;
+          reject(new Error(typeof detail === 'string' ? detail : `Upload failed (${request.status})`));
+          return;
+        }
+        resolve(body as unknown as UploadedFile);
+      };
+      const formData = new FormData();
+      formData.append('file', file);
+      request.send(formData);
     });
+  }
 
-    if (!response.ok) {
-      throw new Error('Upload failed');
-    }
-
-    return response.json();
+  async uploadDocument(
+    file: File,
+    onProgress?: (progress: number) => void,
+  ): Promise<{ document_id: string; filename: string; chunks: number }> {
+    return new Promise((resolve, reject) => {
+      const request = new XMLHttpRequest();
+      request.open('POST', `${this.baseUrl}/v1/rag/upload`);
+      for (const [name, value] of Object.entries(authHeaders())) request.setRequestHeader(name, value);
+      request.upload.onprogress = (event) => {
+        if (event.lengthComputable) onProgress?.(Math.round(event.loaded / event.total * 100));
+      };
+      request.onerror = () => reject(new Error('Upload network error'));
+      request.onabort = () => reject(new Error('Upload cancelled'));
+      request.onload = () => {
+        let body: Record<string, unknown> = {};
+        try { body = JSON.parse(request.responseText); } catch { /* report status below */ }
+        if (request.status < 200 || request.status >= 300) {
+          const error = body?.error as Record<string, unknown> | undefined;
+          const detail = error?.message ?? body?.detail;
+          reject(new Error(typeof detail === 'string' ? detail : `Upload failed (${request.status})`));
+          return;
+        }
+        resolve(body as { document_id: string; filename: string; chunks: number });
+      };
+      const formData = new FormData();
+      formData.append('file', file);
+      request.send(formData);
+    });
   }
 
   async queryDocuments(query: string, topK: number = 5): Promise<QueryResult> {

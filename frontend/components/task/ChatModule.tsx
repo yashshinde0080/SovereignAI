@@ -25,7 +25,7 @@ import { errMsg } from '@/lib/utils';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AgentSelector } from '@/components/chat/AgentSelector';
 import { ConversationMenu } from '@/components/chat/ConversationMenu';
-import type { Agent } from '@/types';
+import type { Agent, DocumentAttachment, ImageAttachment } from '@/types';
 
 interface RAGDoc {
   id: string;
@@ -171,13 +171,13 @@ export function ChatModule({ model, initialAsk }: ChatModuleProps) {
     }
   };
 
-  const handleSend = (text: string) => {
+  const handleSend = (text: string, images?: ImageAttachment[], documents?: DocumentAttachment[]) => {
     setPrefillText(undefined);
     if (editingIndex !== null) {
       editAndResend(editingIndex, text);
       setEditingIndex(null);
     } else {
-      sendMessage(text);
+      sendMessage(text, images, documents);
     }
   };
 
@@ -247,7 +247,7 @@ export function ChatModule({ model, initialAsk }: ChatModuleProps) {
   };
 
   return (
-    <div className="flex flex-col h-full bg-background rounded-b-2xl">
+    <div className="flex flex-col flex-1 min-h-0 bg-background rounded-b-2xl">
       {/* Identity + conversation bar: who answers, and which thread is open */}
       <div className="flex flex-wrap items-center gap-1.5 px-4 py-2 border-b border-border/40">
         <AgentSelector
@@ -332,7 +332,7 @@ export function ChatModule({ model, initialAsk }: ChatModuleProps) {
         />
       </div>
 
-      <div className="p-4 mx-auto w-full max-w-4xl bg-gradient-to-t from-background via-background to-transparent pt-6">
+      <div className="p-4 mx-auto w-full max-w-5xl bg-gradient-to-t from-background via-background to-transparent pt-6 shrink-0">
         {/* RAG documents attached to this chat — removable chips */}
         {docs.length > 0 && (
           <div className="mb-1.5 flex flex-wrap items-center gap-1">

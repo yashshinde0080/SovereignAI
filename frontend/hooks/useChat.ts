@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
-import { Message, RagSource, Agent } from '@/types';
+import { Message, RagSource, Agent, ImageAttachment } from '@/types';
 import { errMsg } from '@/lib/utils';
 import { useSettingsStore } from '@/store/settings';
 import {
@@ -31,6 +31,8 @@ import {
   type ConversationStore,
 } from '@/lib/conversations';
 import { API_BASE } from '@/lib/apiBase';
+import { imageDataUrl, markImageAttached, pruneStoredImages } from '@/lib/imageAttachments';
+import type { DocumentAttachment } from '@/types';
 
 // Normalize persisted sources — older chats stored plain string filenames.
 function normalizeSources(sources: unknown): RagSource[] | undefined {
@@ -39,10 +41,16 @@ function normalizeSources(sources: unknown): RagSource[] | undefined {
     .map((s): RagSource | null => {
       if (typeof s === 'string') return { filename: s };
       if (s && typeof s === 'object' && typeof (s as Record<string, unknown>).filename === 'string') {
-        const docId = (s as Record<string, unknown>).document_id;
+        const rec = s as Record<string, unknown>;
+        const docId = rec.document_id;
+        const chars = rec.chars;
+        const pages = rec.pages;
         return {
-          filename: (s as Record<string, unknown>).filename as string,
+          filename: rec.filename as string,
           document_id: typeof docId === 'string' ? docId : undefined,
+          chars: typeof chars === 'number' ? chars : undefined,
+          pages: Array.isArray(pages) ? pages.filter((p): p is string => typeof p === 'string') : undefined,
+          truncated: rec.truncated === true ? true : undefined,
         };
       }
       return null;
@@ -145,16 +153,23 @@ async function loadStore(): Promise<ConversationStore> {
   if (!area) return createStore();
   try {
     const { dc } = settingsSnap();
-    if (!isHistoryEnabled(dc)) return createStore(); // memory-only mode
+    if (!isHistoryEnabled(dc)) {
+      await pruneStoredImages(new Set());
+      return createStore();
+    }
     const raw = await readStored(CONVERSATIONS_KEY, area);
     const store = raw === null ? await migrateLegacyConversations(area) : parseStore(raw);
-    return pruneEmpty({
+    const loaded = pruneEmpty({
       ...store,
       items: store.items.map((c) => ({
         ...c,
         messages: filterByRetention(sanitizeMessages(c.messages), dc?.data_retention),
       })),
     });
+    await pruneStoredImages(new Set(
+      loaded.items.flatMap((c) => c.messages.flatMap((m) => (m.images ?? []).map((image) => image.id))),
+    ));
+    return loaded;
   } catch {
     return createStore();
   }
@@ -172,11 +187,12 @@ async function persistStore(store: ConversationStore): Promise<void> {
     items: store.items.map((c) => ({
       ...c,
       messages: c.messages
-        .filter((m) => m.content.trim())
+        .filter((m) => m.content.trim() || m.images?.length || m.documents?.length)
         .map((m) => ({ ...m, ts: m.ts ?? now })),
     })),
   });
   const json = serializeStore(pruned);
+  let saved = false;
   try {
     if (dc?.encrypt_local_data === true) {
       area.setItem(CONVERSATIONS_KEY, await encryptText(json));
@@ -185,8 +201,19 @@ async function persistStore(store: ConversationStore): Promise<void> {
       // toggling the switch off leaves no unreadable ciphertext behind.
       area.setItem(CONVERSATIONS_KEY, json);
     }
+    saved = true;
   } catch {
     // non-fatal
+  }
+  if (saved) {
+    const retainedIds = new Set(
+      pruned.items.flatMap((c) => c.messages.flatMap((m) => (m.images ?? []).map((image) => image.id))),
+    );
+    try {
+      await pruneStoredImages(retainedIds);
+    } catch (error) {
+      console.error('Could not prune stored chat images:', error);
+    }
   }
 }
 
@@ -332,15 +359,31 @@ export function useChat() {
     const controller = new AbortController();
     abortRef.current = controller;
 
+    // Attached files from POST /v1/files belong to the current turn; the backend
+    // injects their extracted text before apply_chat_template.
+    const lastUser = [...messagesToSend].reverse().find((message) => message.role === 'user');
+    const fileIds = (lastUser?.documents ?? [])
+      .map((document) => document.fileId)
+      .filter((id): id is string => Boolean(id));
+
     try {
       const response = await fetch(`${API_BASE}/v1/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify({
-          messages: messagesToSend,
+          messages: await Promise.all(messagesToSend.map(async (message) => {
+            if (!message.images?.length) return { role: message.role, content: message.content };
+            const content: { type: 'text' | 'image_url'; text?: string; image_url?: { url: string } }[] = [];
+            if (message.content) content.push({ type: 'text', text: message.content });
+            for (const image of message.images) {
+              content.push({ type: 'image_url', image_url: { url: await imageDataUrl(image.id) } });
+            }
+            return { role: message.role, content };
+          })),
           stream: wantStream,
           use_rag: true,
+          ...(fileIds.length ? { file_ids: fileIds } : {}),
           ...sampling,
           agent_id: agentId,
           model: messagesToSend[0]?.model,
@@ -503,16 +546,28 @@ export function useChat() {
     }
   }, []);
 
-  const sendMessage = useCallback((content: string) => {
+  const sendMessage = useCallback((
+    content: string,
+    images?: ImageAttachment[],
+    documents?: DocumentAttachment[],
+  ) => {
     const trimmed = content.trim();
-    if (!trimmed) return;
-    runCompletion([...messagesRef.current, { role: 'user', content: trimmed }]);
+    if (!trimmed && !images?.length && !documents?.length) return;
+    const message: Message = { role: 'user', content: trimmed };
+    if (images?.length) message.images = images;
+    if (documents?.length) message.documents = documents;
+    images?.forEach((image) => markImageAttached(image.id));
+    runCompletion([...messagesRef.current, message]);
   }, [runCompletion]);
 
   const editAndResend = useCallback((index: number, content: string) => {
     const trimmed = content.trim();
     if (!trimmed) return;
-    runCompletion([...messagesRef.current.slice(0, index), { role: 'user', content: trimmed }]);
+    const previous = messagesRef.current[index];
+    runCompletion([
+      ...messagesRef.current.slice(0, index),
+      { ...previous, role: 'user', content: trimmed },
+    ]);
   }, [runCompletion]);
 
   const regenerate = useCallback(() => {
@@ -633,7 +688,7 @@ export function useChat() {
   const exportChat = useCallback(() => {
     const date = new Date();
     const stamp = date.toISOString().slice(0, 19).replace(/[:T]/g, '-');
-    const usable = messages.filter((m) => m.content.trim());
+    const usable = messages.filter((m) => m.content.trim() || m.images?.length || m.documents?.length);
     const fmt = String(settingsSnap().dc?.export_format || 'markdown');
     let blob: Blob;
     let filename: string;

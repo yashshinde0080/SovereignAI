@@ -1,6 +1,6 @@
 """Model Schemas"""
-from typing import List, Optional
-from pydantic import BaseModel, Field
+from typing import List, Optional, Dict
+from pydantic import BaseModel, ConfigDict, Field
 from datetime import datetime
 
 
@@ -14,6 +14,10 @@ class ModelInfo(BaseModel):
     path: str
     downloaded: bool = True
     modes_supported: List[str] = ["fullram", "layerstream"]
+    # Vision / multimodal capabilities
+    input_modality: str = "text"  # text, image, multimodal
+    task_type: str = "causal_lm"  # causal_lm, vision2seq, image_classification, etc.
+    is_generative: bool = True
     created_at: Optional[datetime] = None
 
 
@@ -74,3 +78,16 @@ class RecommendResult(BaseModel):
     backend: str
     download_url: str
     reasoning: str
+
+
+class ModelCapabilities(BaseModel):
+    """Resolved capabilities; None means the capability has not been verified."""
+    model_config = ConfigDict(protected_namespaces=())
+
+    model_id: str
+    text_generation: Optional[bool] = None
+    vision: Optional[bool] = None
+    multimodal_input: Optional[bool] = None
+    context_window: Optional[int] = None
+    provider_compatibility: Dict[str, bool] = Field(default_factory=dict)
+    source: str = "unknown"

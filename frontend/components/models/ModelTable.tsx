@@ -29,6 +29,7 @@ import { Model } from '@/types';
 interface ModelTableProps {
   models: Model[];
   currentModel?: string | null;
+  modelState?: string;
   onLoad: (model: string) => Promise<void>;
   onUnload: () => Promise<void>;
   onDelete: (model: string) => Promise<void>;
@@ -36,7 +37,7 @@ interface ModelTableProps {
   loadingId?: string | null;
 }
 
-export function ModelTable({ models, currentModel, onLoad, onUnload, onDelete, loading, loadingId }: ModelTableProps) {
+export function ModelTable({ models, currentModel, modelState, onLoad, onUnload, onDelete, loading, loadingId }: ModelTableProps) {
   if (models.length === 0) {
     return (
       <div className="text-center py-8 text-muted-foreground">
@@ -85,9 +86,9 @@ export function ModelTable({ models, currentModel, onLoad, onUnload, onDelete, l
               </TableCell>
               <TableCell>
                 {isLoaded ? (
-                  <Badge variant="default">Loaded</Badge>
+                  <Badge variant="default" className="capitalize">{modelState && modelState !== 'unloaded' ? modelState : 'loaded'}</Badge>
                 ) : (
-                  <Badge variant="outline">Ready</Badge>
+                  <Badge variant="outline">Unloaded</Badge>
                 )}
               </TableCell>
               <TableCell className="text-right">
@@ -123,7 +124,10 @@ export function ModelTable({ models, currentModel, onLoad, onUnload, onDelete, l
                       title={currentModel ? "Switch to this model" : "Load Model"}
                     >
                       {loading && loadingId === model.id ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin mr-1" />
+                          Loading model…
+                        </>
                       ) : (
                         <Play className="h-4 w-4" />
                       )}

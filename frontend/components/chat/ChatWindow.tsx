@@ -157,7 +157,7 @@ export function ChatWindow({
         scrollBarClassName="w-1.5"
         thumbClassName="bg-brand/70 hover:bg-brand active:bg-brand-accent transition-colors"
       >
-        <div className="max-w-4xl mx-auto w-full">
+        <div className="max-w-5xl mx-auto w-full">
           <MessageList
             messages={messages}
             onEditMessage={onEditMessage}
@@ -173,10 +173,13 @@ export function ChatWindow({
           />
           {isLoading && (
             <div className="flex items-center gap-3 text-muted-foreground mt-3 mb-6">
-              <div className="flex items-center gap-1.5 px-3 py-2 bg-muted/40 rounded-xl">
-                <span className="w-1.5 h-1.5 bg-foreground/30 rounded-full animate-pulse" style={{ animationDelay: '0ms' }}></span>
-                <span className="w-1.5 h-1.5 bg-foreground/30 rounded-full animate-pulse" style={{ animationDelay: '200ms' }}></span>
-                <span className="w-1.5 h-1.5 bg-foreground/30 rounded-full animate-pulse" style={{ animationDelay: '400ms' }}></span>
+              <div className="flex items-center gap-2 px-3 py-2 bg-muted/40 rounded-xl">
+                <span className="flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 bg-foreground/30 rounded-full animate-pulse" style={{ animationDelay: '0ms' }}></span>
+                  <span className="w-1.5 h-1.5 bg-foreground/30 rounded-full animate-pulse" style={{ animationDelay: '200ms' }}></span>
+                  <span className="w-1.5 h-1.5 bg-foreground/30 rounded-full animate-pulse" style={{ animationDelay: '400ms' }}></span>
+                </span>
+                <span className="text-xs">Generating…</span>
               </div>
             </div>
           )}

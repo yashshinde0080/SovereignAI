@@ -4,6 +4,7 @@ import json
 import asyncio
 import logging
 import re
+import time
 from pathlib import Path
 from typing import Dict, Any, List, Optional
 from datetime import datetime
@@ -102,6 +103,10 @@ class ModelManager:
         # the active engine and fight over app.state (one wins, one leaks).
         # ponytail: single global lock, per-model locks if concurrency matters.
         self._load_lock = asyncio.Lock()
+        # docker-style lifecycle: unloaded -> loading -> ready -> unloading
+        self.lifecycle_state = "unloaded"
+        self.loaded_at: Optional[float] = None
+        self.last_activity: float = time.time()
         
         self.provider = HuggingFaceProvider()
     
@@ -491,6 +496,26 @@ class ModelManager:
         prev_engine = self.app.state.active_engine
         prev_model = self.app.state.active_model
         prev_mode = self.app.state.active_mode
+        prev_lifecycle = "ready" if prev_engine is not None else "unloaded"
+        self.lifecycle_state = "loading"
+        try:
+            result = await self._load_model_body(
+                model_id, mode, model, all_models, prev_engine, prev_model, prev_mode,
+            )
+        except Exception:
+            # Restore lifecycle state (and previous active engine, which the
+            # body itself restores when engine.load() fails).
+            self.lifecycle_state = (
+                "ready" if getattr(self.app.state, "active_engine", None) is not None
+                else prev_lifecycle
+            )
+            raise
+        return result
+
+    async def _load_model_body(
+        self, model_id, mode, model, all_models, prev_engine, prev_model, prev_mode,
+    ) -> Dict[str, Any]:
+        from app.core.engine_factory import EngineFactory
 
         # Split models are stored in offload_cache as per-layer safetensors and
         # only support the LayerStream engine. auto must never hand them to
@@ -576,30 +601,69 @@ class ModelManager:
         self.app.state.active_engine = engine
         self.app.state.active_model = model_id
         self.app.state.active_mode = engine.mode
+        self.lifecycle_state = "ready"
+        self.loaded_at = time.time()
+        self.last_activity = time.time()
 
         return {
             "status": "loaded",
+            "state": "ready",
             "model": model_id,
             "mode": engine.mode,
             "experimental": getattr(engine, "experimental", False),
             "metadata": getattr(engine, "task_metadata", {})
         }
-        
-    async def unload_model(self):
-        """Safely unload active model"""
+
+    @staticmethod
+    def _rss_mb() -> Optional[float]:
+        try:
+            import psutil
+            return round(psutil.Process().memory_info().rss / (1024 * 1024), 1)
+        except Exception:
+            return None
+
+    async def unload_model(self) -> Dict[str, Any]:
+        """Safely unload active model. Returns RAM before/after for confirmation."""
         if not self.app or not getattr(self.app.state, "active_engine", None):
-            return
-            
+            self.lifecycle_state = "unloaded"
+            self.loaded_at = None
+            return {"status": "unloaded", "state": "unloaded"}
+
+        ram_before = self._rss_mb()
+        self.lifecycle_state = "unloading"
         engine = self.app.state.active_engine
         await engine.unload()
-        
+
         self.app.state.active_engine = None
         self.app.state.active_model = None
         self.app.state.active_mode = None
-        
+
         # ponytail: gc.collect() blocks the event loop; run in thread
         import gc
         await asyncio.to_thread(gc.collect)
+
+        def _cuda_empty_cache():
+            try:
+                import torch
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+            except Exception:
+                pass
+        await asyncio.to_thread(_cuda_empty_cache)
+
+        self.loaded_at = None
+        self.lifecycle_state = "unloaded"
+        ram_after = self._rss_mb()
+        return {
+            "status": "unloaded",
+            "state": "unloaded",
+            "ram_before_mb": ram_before,
+            "ram_after_mb": ram_after,
+            "ram_dropped_mb": (
+                round(ram_before - ram_after, 1)
+                if ram_before is not None and ram_after is not None else None
+            ),
+        }
 
     async def list_models(self) -> List[Dict[str, Any]]:
         """List all installed models"""

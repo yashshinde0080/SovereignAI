@@ -102,6 +102,16 @@ def test_no_metadata_falls_back_to_legacy_threshold(monkeypatch):
     assert result == "fullram"  # legacy assumption: 469 MB * 2 * 1.15 < 2 GB
 
 
+def test_fp16_repo_fits_fullram_before_cold_split(monkeypatch):
+    """Portable regression (data\\workspace\\logs\\backend.log): a 0.93 GB
+    fp16 repo on a box with ~1.5 GB free was sent to LayerStream, whose cold
+    split then died with "Not enough RAM to split model (need ~1.9 GB)" while
+    FullRAM's fp16 load fits. FullRAM must win whenever 1x on-disk fits."""
+    mm = _make_mm(monkeypatch, available_ram_gb=1.5, cuda=False)
+
+    assert mm.suggest_mode(int(0.93 * GB), FULL_META) == "fullram"
+
+
 def test_metadata_without_name_or_id_skips_llmfit(monkeypatch):
     """Metadata carrying only quant_method/family must not crash and must
     reach the residency logic (no llmfit ImportError dance required)."""

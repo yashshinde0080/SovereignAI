@@ -32,6 +32,32 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
     if (!s.settings && !s.loading) void s.load().catch(() => undefined);
   }, []);
 
+  // Restore the persisted sidebar state, then wire Ctrl/Cmd+B to toggle it.
+  // ponytail: async mimic for the set-state-in-effect lint rule (see below).
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        if (localStorage.getItem('sovereign.sidebar_collapsed') === '1' && alive) {
+          useStore.getState().setSidebarCollapsed(true);
+        }
+      } catch {
+        // storage unavailable — start expanded
+      }
+    })();
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        useStore.getState().toggleSidebar();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      alive = false;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
   // require_password → lock the app until verified (per tab, sessionStorage).
   // ponytail: async mimic — setState lives in the async callback, matching the
   // react-hooks/set-state-in-effect rule the same way the async settings load
@@ -116,7 +142,7 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
           <Sidebar />
           <div className="flex flex-col flex-1 overflow-hidden">
             <TopBar />
-            <main id="main-content" className="flex-1 overflow-auto p-6">
+            <main id="main-content" className="flex-1 min-h-0 overflow-auto p-6 flex flex-col">
               {children}
             </main>
           </div>

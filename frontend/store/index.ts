@@ -34,6 +34,10 @@ interface Store {
   // UI State
   settingsOpen: boolean | string;
   setSettingsOpen: (open: boolean | string) => void;
+
+  sidebarCollapsed: boolean;
+  setSidebarCollapsed: (collapsed: boolean) => void;
+  toggleSidebar: () => void;
 }
 
 
@@ -68,4 +72,16 @@ export const useStore = create<Store>((set) => ({
 
   settingsOpen: false,
   setSettingsOpen: (open: boolean | string) => set({ settingsOpen: open }),
+
+  sidebarCollapsed: false,
+  setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
+  toggleSidebar: () => set((state) => {
+    const next = !state.sidebarCollapsed;
+    try {
+      localStorage.setItem('sovereign.sidebar_collapsed', next ? '1' : '0');
+    } catch {
+      // storage unavailable — state still toggles for this session
+    }
+    return { sidebarCollapsed: next };
+  }),
 }));

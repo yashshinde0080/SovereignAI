@@ -1,5 +1,6 @@
 'use client';
 
+import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -21,7 +22,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
-import { Play, Square, Trash2, Loader2, MessageSquare } from 'lucide-react';
+import { Play, Square, Trash2, Loader2, MessageSquare, ArrowUpDown } from 'lucide-react';
 import Link from 'next/link';
 import { Model } from '@/types';
 
@@ -37,10 +38,35 @@ interface ModelTableProps {
   loadingId?: string | null;
 }
 
+type SortKey = 'name' | 'size' | 'quant';
+
 export function ModelTable({ models, currentModel, modelState, onLoad, onUnload, onDelete, loading, loadingId }: ModelTableProps) {
+  const [sortBy, setSortBy] = useState<SortKey>('name');
+  const [dir, setDir] = useState<'asc' | 'desc'>('asc');
+  const rows = useMemo(() => {
+    const list = [...models];
+    list.sort((a, b) => {
+      const av = sortBy === 'size' ? (a.size_gb ?? 0) : String(a[sortBy] ?? '').toLowerCase();
+      const bv = sortBy === 'size' ? (b.size_gb ?? 0) : String(b[sortBy] ?? '').toLowerCase();
+      const cmp = av < bv ? -1 : av > bv ? 1 : 0;
+      return dir === 'asc' ? cmp : -cmp;
+    });
+    return list;
+  }, [models, sortBy, dir]);
+  const toggle = (k: SortKey) => {
+    if (sortBy === k) setDir(d => d === 'asc' ? 'desc' : 'asc');
+    else { setSortBy(k); setDir('asc'); }
+  };
+  const sortLabel = (k: SortKey, label: string) => (
+    <button type="button" onClick={() => toggle(k)} className="inline-flex items-center gap-1 hover:text-foreground transition-colors">
+      {label}
+      <ArrowUpDown className={`h-3 w-3 transition-opacity ${sortBy === k ? 'opacity-100' : 'opacity-40'}`} />
+    </button>
+  );
+
   if (models.length === 0) {
     return (
-      <div className="text-center py-8 text-muted-foreground">
+      <div className="text-center py-8 text-muted-foreground animate-in fade-in-0 motion-reduce:animate-none">
         <p>No models installed</p>
         <p className="text-sm mt-2">Download a model to get started</p>
       </div>
@@ -51,16 +77,16 @@ export function ModelTable({ models, currentModel, modelState, onLoad, onUnload,
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Name</TableHead>
-          <TableHead>Size</TableHead>
-          <TableHead>Quant</TableHead>
+          <TableHead>{sortLabel('name', 'Name')}</TableHead>
+          <TableHead>{sortLabel('size', 'Size')}</TableHead>
+          <TableHead>{sortLabel('quant', 'Quant')}</TableHead>
           <TableHead>Modes</TableHead>
           <TableHead>Status</TableHead>
           <TableHead className="text-right">Actions</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
-        {models.map((model) => {
+        {rows.map((model) => {
           const isLoaded = currentModel === model.id;
           
           return (

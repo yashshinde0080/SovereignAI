@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { motion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import {
   MessageSquare,
@@ -14,6 +15,7 @@ import {
   Save
 } from 'lucide-react';
 import { useStore } from '@/store';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
 
 const navItems = [
   { href: '/', icon: Home, label: 'Home' },
@@ -28,11 +30,12 @@ const navItems = [
 export function Sidebar() {
   const pathname = usePathname();
   const { setSettingsOpen, sidebarCollapsed } = useStore();
+  const reduce = useReducedMotion();
 
   return (
     <aside
       className={cn(
-        'border-r bg-card flex flex-col shrink-0 overflow-hidden transition-[width] duration-200',
+        'border-r bg-card flex flex-col shrink-0 overflow-hidden transition-[width] duration-200 ease-out',
         sidebarCollapsed ? 'w-16' : 'w-64'
       )}
     >
@@ -62,16 +65,28 @@ export function Sidebar() {
               href={item.href}
               title={sidebarCollapsed ? item.label : undefined}
               aria-label={sidebarCollapsed ? item.label : undefined}
+              aria-current={isActive ? 'page' : undefined}
               className={cn(
-                'flex items-center gap-3 rounded-lg text-sm transition-colors',
+                'group relative flex items-center gap-3 rounded-lg text-sm transition-colors duration-150 active:scale-[0.98] motion-reduce:transform-none',
                 sidebarCollapsed ? 'justify-center px-0 py-2' : 'px-3 py-2',
                 isActive
-                  ? 'bg-primary text-primary-foreground dark:bg-brand dark:text-white'
+                  ? 'text-primary-foreground dark:text-white'
                   : 'text-muted-foreground hover:text-foreground hover:bg-muted'
               )}
             >
-              <item.icon className="h-4 w-4 shrink-0" />
-              {!sidebarCollapsed && item.label}
+              {isActive && (
+                reduce ? (
+                  <span className="absolute inset-0 rounded-lg bg-primary dark:bg-brand" />
+                ) : (
+                  <motion.span
+                    layoutId="nav-active"
+                    className="absolute inset-0 rounded-lg bg-primary dark:bg-brand"
+                    transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                  />
+                )
+              )}
+              <item.icon className={cn("relative z-[1] h-4 w-4 shrink-0 transition-transform duration-200", isActive ? "scale-100" : "group-hover:scale-110 motion-reduce:transform-none")} />
+              {!sidebarCollapsed && <span className="relative z-[1]">{item.label}</span>}
             </Link>
           );
         })}
@@ -84,11 +99,11 @@ export function Sidebar() {
           title={sidebarCollapsed ? 'Settings' : undefined}
           aria-label={sidebarCollapsed ? 'Settings' : undefined}
           className={cn(
-            'flex items-center gap-3 rounded-lg text-sm transition-colors w-full text-muted-foreground hover:text-foreground hover:bg-muted',
+            'group flex items-center gap-3 rounded-lg text-sm transition-all duration-150 active:scale-[0.98] motion-reduce:transform-none w-full text-muted-foreground hover:text-foreground hover:bg-muted',
             sidebarCollapsed ? 'justify-center px-0 py-2' : 'px-3 py-2'
           )}
         >
-          <Settings className="h-4 w-4 shrink-0" />
+          <Settings className="h-4 w-4 shrink-0 transition-transform duration-300 group-hover:rotate-45 motion-reduce:transform-none" />
           {!sidebarCollapsed && 'Settings'}
         </button>
         <div className={cn('flex items-center', sidebarCollapsed ? 'justify-center' : 'justify-between px-3')}>

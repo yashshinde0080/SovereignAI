@@ -5,6 +5,7 @@ import { api } from '@/lib/api';
 import { useStore } from '@/store';
 import { useToast } from '@/components/ui/use-toast';
 import { errMsg } from '@/lib/utils';
+import { celebrate } from '@/lib/celebrate';
 import type { CurrentModel, DownloadStatus, Model, ModelLifecycleStatus, SystemStatus } from '@/types';
 
 interface ElectronAPI {
@@ -77,6 +78,7 @@ export function useModels() {
         title: 'Model loaded',
         description: `${model} is ready for ${current.task_type?.replace(/_/g, ' ')}`,
       });
+      celebrate(window.innerWidth / 2, 80);
       notify('Model loaded', `${model} is ready for inference.`);
     } catch (error) {
       toast({
@@ -164,6 +166,7 @@ export function useModels() {
               title: 'Download complete',
               description: `${model} is ready to use`,
             });
+            celebrate(window.innerWidth / 2, 80);
             setDownloadStatus(null);
           } else if (status.status === 'error') {
             toast({

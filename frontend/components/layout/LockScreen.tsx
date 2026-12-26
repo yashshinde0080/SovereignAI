@@ -58,8 +58,10 @@ export function LockScreen({ onUnlock }: { onUnlock: () => void }) {
           onKeyDown={(e) => e.key === 'Enter' && submit()}
           placeholder="App password"
           disabled={checking}
+          aria-invalid={!!error}
+          aria-describedby={error ? 'lock-error' : undefined}
         />
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {error && <p id="lock-error" role="alert" className="text-sm text-destructive animate-in fade-in-0 slide-in-from-top-1 motion-reduce:animate-none">{error}</p>}
         <Button className="w-full" onClick={submit} disabled={checking || !value.trim()}>
           {checking ? 'Checking…' : 'Unlock'}
         </Button>
@@ -113,8 +115,10 @@ export function PinPrompt({ onUnlock, onCancel }: { onUnlock: () => void; onCanc
           onKeyDown={(e) => e.key === 'Enter' && submit()}
           placeholder="PIN"
           disabled={checking}
+          aria-invalid={!!error}
+          aria-describedby={error ? 'pin-error' : undefined}
         />
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {error && <p id="pin-error" role="alert" className="text-sm text-destructive animate-in fade-in-0 slide-in-from-top-1 motion-reduce:animate-none">{error}</p>}
         <div className="flex gap-2">
           <Button variant="ghost" className="flex-1" onClick={onCancel}>
             Cancel

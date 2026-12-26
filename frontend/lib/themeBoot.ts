@@ -17,7 +17,18 @@ export function applyTheme(theme: unknown): void {
           : 'light'
         : null;
   if (!mode) return; // unknown value → leave as-is
-  root.classList.toggle('dark', mode === 'dark');
+  const nextDark = mode === 'dark';
+  if (root.classList.contains('dark') === nextDark) {
+    root.dataset.themeSetting = String(theme ?? 'system');
+    return;
+  }
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!reduce) {
+    root.classList.add('theme-transition');
+    window.setTimeout(() => root.classList.remove('theme-transition'), 260);
+  }
+  root.classList.toggle('dark', nextDark);
+  root.dataset.themeSetting = String(theme ?? 'system');
 }
 
 /** font_size: base UI font scale via CSS var (clamped by schema 10–24). */

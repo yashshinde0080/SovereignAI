@@ -9,30 +9,30 @@
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.5555 0.2445 27.325);
+  --primary: oklch(0.205 0 0);
   --primary-foreground: oklch(0.9851 0 0);
-  --secondary: oklch(0.9702 0.1995 165.587);
-  --secondary-foreground: oklch(0.2046 0.0513 185.421);
-  --muted: oklch(0.9702 0.1995 165.587);
-  --muted-foreground: oklch(0.5486 0.0461 264.831);
-  --accent: oklch(0.9702 0.1995 165.587);
-  --accent-foreground: oklch(0.2046 0.0513 185.421);
-  --destructive: oklch(0.583 0.2387 28.4766);
-  --destructive-foreground: oklch(0.9702 0 0);
-  --border: oklch(0.9219 0 0);
-  --input: oklch(0.9219 0 0);
-  --ring: oklch(0.709 0 0);
-  --chart-1: oklch(0.5555 0.2445 27.325);
-  --chart-2: oklch(0.5555 0.2445 27.325);
-  --chart-3: oklch(0.5555 0.2445 27.325);
-  --chart-4: oklch(0.5555 0.2445 27.325);
-  --chart-5: oklch(0.5555 0.2445 27.325);
+  --secondary: oklch(0.955 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.955 0 0);
+  --muted-foreground: oklch(0.48 0 0);
+  --accent: oklch(0.93 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.45 0 0);
+  --destructive-foreground: oklch(0.9851 0 0);
+  --border: oklch(0.895 0 0);
+  --input: oklch(0.895 0 0);
+  --ring: oklch(0.55 0 0);
+  --chart-1: oklch(0.205 0 0);
+  --chart-2: oklch(0.4 0 0);
+  --chart-3: oklch(0.5555 0 0);
+  --chart-4: oklch(0.7 0 0);
+  --chart-5: oklch(0.82 0 0);
   --sidebar: oklch(0.9851 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.2046 0.0513 185.421);
+  --sidebar-primary: oklch(0.205 0 0);
   --sidebar-primary-foreground: oklch(0.9851 0 0);
-  --sidebar-accent: oklch(0.9702 0.1995 165.587);
-  --sidebar-accent-foreground: oklch(0.2046 0.0513 185.421);
+  --sidebar-accent: oklch(0.93 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.9219 0 0);
   --sidebar-ring: oklch(0.709 0 0);
   --font-sans: var(--font-sans);
@@ -53,8 +53,8 @@
   --shadow-lg: 0px 1px 0px 0px hsl(0 0% 0% / 0.00), 0px 4px 6px -1px hsl(0 0% 0% / 0.00);
   --shadow-xl: 0px 1px 0px 0px hsl(0 0% 0% / 0.00), 0px 8px 10px -1px hsl(0 0% 0% / 0.00);
   --shadow-2xl: 0px 1px 0px 0px hsl(0 0% 0% / 0.00);
-  --brand: #3C3489;
-  --brand-accent: #1D9E75;
+  --brand: #262626;
+  --brand-accent: #737373;
   --success: var(--secondary);
 }
 
@@ -213,6 +213,45 @@
     }
     * {
       scroll-behavior: auto !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
     }
   }
+
+  /* Theme switch: color-only fade, respects reduced motion above */
+  html.theme-transition,
+  html.theme-transition *,
+  html.theme-transition *::before,
+  html.theme-transition *::after {
+    transition: background-color 220ms ease, color 220ms ease, border-color 220ms ease, fill 220ms ease, stroke 220ms ease, box-shadow 220ms ease !important;
+  }
+
+  @keyframes skeleton-shimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+  }
+  .skeleton {
+    background: linear-gradient(90deg, color-mix(in oklab, var(--muted) 72%, transparent) 25%, color-mix(in oklab, var(--muted-foreground) 10%, var(--muted)) 37%, color-mix(in oklab, var(--muted) 72%, transparent) 63%);
+    background-size: 400% 100%;
+    animation: skeleton-shimmer 1.2s ease-in-out infinite;
+  }
+
+  /* Subtle elastic feel for touch/trackpad overscroll containers */
+  .overscroll-elastic {
+    overscroll-behavior-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Direction-aware content slide (used by settings/tab panels) */
+  @keyframes slide-in-from-right {
+    from { opacity: 0; transform: translateX(10px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  @keyframes slide-in-from-left {
+    from { opacity: 0; transform: translateX(-10px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  .slide-in-right { animation: slide-in-from-right 180ms cubic-bezier(.2,.8,.2,1); }
+  .slide-in-left { animation: slide-in-from-left 180ms cubic-bezier(.2,.8,.2,1); }
 }

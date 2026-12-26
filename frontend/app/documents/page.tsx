@@ -9,6 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { api } from '@/lib/api';
 import { useToast } from '@/components/ui/use-toast';
+import { toast as sonnerToast } from 'sonner';
 import type { QueryResult, SearchResult } from '@/types';
 import { Upload, Trash2, Search, FileText, UploadCloud, MessageSquare } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -184,14 +185,31 @@ function DocumentsContent() {
   };
 
   const handleDelete = async (docId: string, filename: string) => {
-    if (!window.confirm(`Delete "${filename}"? This cannot be undone.`)) return;
-    try {
-      await api.deleteDocument(docId);
-      await loadDocuments();
-      toast({ title: 'Document deleted', description: filename });
-    } catch (error) {
-      toast({ title: 'Delete failed', description: errMsg(error), variant: 'destructive' });
-    }
+    const snapshot = documents;
+    setDocuments((prev) => prev.filter((d) => d.id !== docId));
+    let undone = false;
+    const timer = window.setTimeout(async () => {
+      if (undone) return;
+      try {
+        await api.deleteDocument(docId);
+        await loadDocuments();
+      } catch (error) {
+        setDocuments(snapshot);
+        toast({ title: 'Delete failed', description: errMsg(error), variant: 'destructive' });
+      }
+    }, 5000);
+    sonnerToast('Document deleted', {
+      description: filename,
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          undone = true;
+          window.clearTimeout(timer);
+          setDocuments(snapshot);
+        },
+      },
+      duration: 5000,
+    });
   };
 
   const handleRebuild = async () => {
@@ -353,7 +371,7 @@ function DocumentsContent() {
               <p>Loading documents...</p>
             </div>
           ) : documents.length === 0 ? (
-            <div className="text-center py-8 text-muted-foreground">
+            <div className="text-center py-8 text-muted-foreground animate-in fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none">
               <FileText className="h-12 w-12 mx-auto mb-4 opacity-50" />
               <p>No documents uploaded yet</p>
               <p className="text-sm">Upload PDF, TXT, MD, DOCX, or DOC files to get started</p>

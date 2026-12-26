@@ -10,6 +10,7 @@ import { useStore } from "@/store";
 import { useModels } from "@/hooks/useModels";
 import { errMsg } from "@/lib/utils";
 import { useToast } from "@/components/ui/use-toast";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { CloudModel } from "@/types";
 
 interface CloudModelListProps {
@@ -54,8 +55,10 @@ export function CloudModelList({ refreshKey = 0 }: CloudModelListProps) {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-8 text-muted-foreground">
-        <Loader2 className="h-4 w-4 mr-2 animate-spin" /> Loading online models...
+      <div className="space-y-2" aria-busy="true" aria-label="Loading online models">
+        <Skeleton className="h-6 w-40" />
+        <Skeleton className="h-16 w-full rounded-lg" />
+        <Skeleton className="h-16 w-full rounded-lg" />
       </div>
     );
   }
@@ -77,7 +80,7 @@ export function CloudModelList({ refreshKey = 0 }: CloudModelListProps) {
       </div>
 
       {models.length === 0 ? (
-        <div className="text-center py-6 text-muted-foreground border border-dashed border-border/60 rounded-lg">
+        <div className="text-center py-6 text-muted-foreground border border-dashed border-border/60 rounded-lg animate-in fade-in-0 motion-reduce:animate-none">
           <p>No online models available.</p>
           <p className="text-sm mt-1 mb-3">
             Add a provider API key to use frontier models without local downloads.
@@ -95,7 +98,7 @@ export function CloudModelList({ refreshKey = 0 }: CloudModelListProps) {
             return (
             <div
               key={cloudId}
-              className="flex items-center gap-3 p-3 rounded-lg border border-border/60 bg-card hover:bg-accent/40 transition-colors"
+              className="flex items-center gap-3 p-3 rounded-lg border border-border/60 bg-card hover:bg-accent/40 active:scale-[0.995] transition-all duration-150 motion-reduce:transform-none"
             >
               <Cloud className="h-4 w-4 text-accent shrink-0" />
               <div className="min-w-0 flex-1">

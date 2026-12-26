@@ -1,9 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { transpileModule } from 'typescript';
 import type { Metadata } from 'next';
 import { Oxanium, Source_Code_Pro } from 'next/font/google';
 import './globals.css';
 import { ClientLayout } from '@/components/layout/ClientLayout';
 import { Toaster } from '@/components/ui/toaster';
-import { bootTheme, applyTheme, applyFontSize, applyLanguage } from '@/lib/themeBoot';
 
 const oxanium = Oxanium({ subsets: ['latin'], variable: '--font-oxanium' });
 const sourceCodePro = Source_Code_Pro({ subsets: ['latin'], variable: '--font-scm' });
@@ -18,7 +20,19 @@ export const metadata: Metadata = {
 // Reads localStorage cache; backend reconcile happens in bootTheme after load.
 // NOTE: toString() serialization doesn't carry closures — every function
 // bootTheme calls must be serialized alongside it.
-const THEME_BOOT = `${applyTheme.toString()};${applyFontSize.toString()};${applyLanguage.toString()};${bootTheme.toString()};bootTheme();`;
+// Next.js replaces 'use client' exports with server stubs during static prerender,
+// so compile the raw sources to plain JS for this pre-paint inline script.
+// ponytail: only API_BASE is needed from apiBase.ts — inline its resolution to
+// keep the boot script free of imports/process.env (browser has neither).
+const THEME_BOOT = `const API_BASE = globalThis.sovereignRuntime?.apiBase || 'http://127.0.0.1:8000';
+${transpileModule(
+  readFileSync(join(process.cwd(), 'lib/themeBoot.ts'), 'utf8').replace(
+    /^import \{ API_BASE \} from '@\/lib\/apiBase';$/m,
+    '',
+  ),
+  { compilerOptions: { target: 99 /* ESNext */, module: 99 /* ESNext */ } },
+).outputText.replace(/^export /gm, '')}
+bootTheme();`;
 
 export default function RootLayout({
   children,

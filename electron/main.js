@@ -295,16 +295,34 @@ function createWindow() {
   });
 
   // Paint something immediately; the real UI is swapped in once the backend
-  // answers /health (a cold torch import takes a while).
+  // answers /health (a cold torch import takes a while). Monochrome + reduced-motion safe.
   mainWindow.loadURL(
     'data:text/html;charset=utf-8,' + encodeURIComponent(
-      '<body style="background:#12101c;color:#eee;font-family:system-ui;display:flex;' +
+      '<style>' +
+      '@media (prefers-reduced-motion: reduce){.bar span{animation:none}}' +
+      '.bar{margin:20px auto 0;width:160px;height:2px;background:#333;overflow:hidden}' +
+      '.bar span{display:block;width:40%;height:100%;background:#ccc;animation:slide 1.1s ease-in-out infinite}' +
+      '@keyframes slide{from{transform:translateX(-100%)}to{transform:translateX(400%)}}' +
+      '</style>' +
+      '<body style="background:#121212;color:#f5f5f5;font-family:system-ui;display:flex;' +
       'align-items:center;justify-content:center;height:100vh;margin:0">' +
-      '<div style="text-align:center"><h2>SovereignAI</h2><p>Starting local engine…</p></div></body>'
+      '<div style="text-align:center;letter-spacing:0.02em">' +
+      '<h2 style="font-weight:600;margin:0">SovereignAI</h2>' +
+      '<p style="color:#a3a3a3;font-size:13px;margin:8px 0 0">Starting local engine…</p>' +
+      '<div class="bar"><span></span></div></div></body>'
     )
   );
 
-  mainWindow.once('ready-to-show', () => mainWindow.show());
+  mainWindow.once('ready-to-show', () => {
+    mainWindow.show();
+    if (!app.isPackaged) return;
+    // Fade the monochrome splash into the loaded UI (GPU-friendly opacity only).
+    mainWindow.webContents.once('did-finish-load', () => {
+      mainWindow.webContents.insertCSS('html{animation:sai-appear 180ms ease-out}' +
+        '@keyframes sai-appear{from{opacity:0}to{opacity:1}}' +
+        '@media (prefers-reduced-motion: reduce){html{animation:none}}');
+    });
+  });
 
   // minimize_to_tray (general settings, read at startup): hide-to-tray on
   // close vs real quit. Read once at boot — restart applies changes.

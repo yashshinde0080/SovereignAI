@@ -66,7 +66,7 @@ export default function ModelsPage() {
               {modelStatus?.loaded_models?.length ? (
                 <div className="space-y-2">
                   {modelStatus.loaded_models.map((m) => (
-                    <div key={m.id} className="flex items-center justify-between gap-4 rounded-lg bg-muted/40 p-3 text-sm">
+                    <div key={m.id} className="flex items-center justify-between gap-4 rounded-lg bg-muted/40 p-3 text-sm animate-in fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none">
                       <div className="min-w-0">
                         <p className="font-medium truncate">{m.id}</p>
                         <p className="text-xs text-muted-foreground">
@@ -81,7 +81,7 @@ export default function ModelsPage() {
                   ))}
                 </div>
               ) : (
-                <p className="text-sm text-muted-foreground">
+                <p className="text-sm text-muted-foreground animate-in fade-in-0 motion-reduce:animate-none">
                   No model loaded. Click Load on a model below.
                 </p>
               )}

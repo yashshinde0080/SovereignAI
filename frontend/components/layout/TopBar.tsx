@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { AnimatedNumber } from '@/components/ui/animated-number';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
@@ -101,7 +102,7 @@ export function TopBar() {
         <div className="flex items-center gap-2 text-sm">
           <Cpu className="h-4 w-4 text-muted-foreground" />
           <span className={(metrics?.cpu_percent ?? 0) > 80 ? 'text-red-500' : ''}>
-            {metrics?.cpu_percent?.toFixed(0) || 0}%
+            <AnimatedNumber value={metrics?.cpu_percent ?? 0} format={(n) => `${n.toFixed(0)}%`} />
           </span>
         </div>
 
@@ -110,7 +111,7 @@ export function TopBar() {
         <div className="flex items-center gap-2 text-sm">
           <MemoryStick className="h-4 w-4 text-muted-foreground" />
           <span className={(metrics?.ram_percent ?? 0) > 80 ? 'text-red-500' : ''}>
-            {metrics?.ram_used_gb?.toFixed(1) || 0} GB
+            <AnimatedNumber value={metrics?.ram_used_gb ?? 0} format={(n) => `${n.toFixed(1)} GB`} />
           </span>
         </div>
 

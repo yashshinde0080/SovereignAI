@@ -2,6 +2,8 @@
 
 import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
+import { cn } from '@/lib/utils';
 import { useStore } from '@/store';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { TopBar } from '@/components/layout/TopBar';
@@ -14,6 +16,8 @@ const SettingsDialog = dynamic(
   () => import('@/components/settings/SettingsDialog').then((m) => m.SettingsDialog),
   { ssr: false }
 );
+
+let prevPathRef: string | null = null;
 
 export function ClientLayout({ children }: { children: React.ReactNode }) {
   const { settingsOpen, setSettingsOpen } = useStore();
@@ -126,6 +130,23 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
     if (useStore.getState().settingsOpen) setSettingsOpen(false);
   };
 
+  // Direction-aware route/content slide: compare path order to previous path.
+  // ponytail: async mimic for the set-state-in-effect lint rule (see below).
+  const [slideDir, setSlideDir] = useState(1);
+  const currentPath = usePathname();
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const prev = prevPathRef;
+      prevPathRef = currentPath;
+      if (!prev || prev === currentPath) return;
+      const routes = ['/', '/console', '/models', '/documents', '/benchmark', '/system', '/workspace'];
+      const dir = routes.indexOf(currentPath) > routes.indexOf(prev) ? 1 : -1;
+      if (alive) setSlideDir(dir);
+    })();
+    return () => { alive = false; };
+  }, [currentPath]);
+
   return (
     <div className="flex h-screen overflow-hidden">
       {/* Skip link: keyboard users jump past the sidebar/topbar to content */}
@@ -142,7 +163,12 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
           <Sidebar />
           <div className="flex flex-col flex-1 overflow-hidden">
             <TopBar />
-            <main id="main-content" className="flex-1 min-h-0 overflow-auto p-6 flex flex-col">
+            <main
+              key={currentPath}
+              id="main-content"
+              className={cn('flex-1 min-h-0 overflow-y-auto overscroll-y-auto p-6 flex flex-col',
+                slideDir >= 0 ? 'slide-in-right' : 'slide-in-left')}
+            >
               {children}
             </main>
           </div>

@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { AnimatedNumber } from '@/components/ui/animated-number';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useStore } from '@/store';
@@ -37,8 +39,16 @@ export default function HomePage() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-full">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+      <div className="space-y-6" aria-busy="true" aria-label="Loading dashboard">
+        <div className="space-y-2">
+          <Skeleton className="h-8 w-72" />
+          <Skeleton className="h-4 w-52" />
+        </div>
+        <Skeleton className="h-40 w-full rounded-xl" />
+        <Skeleton className="h-48 w-full rounded-xl" />
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <Skeleton className="h-28" /><Skeleton className="h-28" /><Skeleton className="h-28" />
+        </div>
       </div>
     );
   }
@@ -128,7 +138,7 @@ export default function HomePage() {
             <HardDrive className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-xl font-bold">{systemStatus?.disk_free_gb?.toFixed(0) || 0} GB Free</div>
+            <div className="text-xl font-bold tabular-nums"><AnimatedNumber value={systemStatus?.disk_free_gb ?? 0} format={(n) => `${n.toFixed(0)} GB Free`} /></div>
             <p className="text-xs text-muted-foreground mt-1">
               Type: {hardware?.disk_type} | Velocity: {hardware?.disk_speed_mb_s?.toFixed(0)} MB/s
             </p>

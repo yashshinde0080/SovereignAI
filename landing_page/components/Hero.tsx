@@ -37,7 +37,7 @@ export default function Hero() {
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        background: '#050505',
+        background: 'var(--background)',
         overflow: 'hidden',
       }}
     >
@@ -50,7 +50,7 @@ export default function Hero() {
           transform: 'translate(-50%, -50%)',
           width: '1000px',
           height: '600px',
-          background: 'radial-gradient(ellipse, rgba(60, 52, 137, 0.12) 0%, rgba(29, 158, 117, 0.04) 40%, transparent 70%)',
+          background: 'radial-gradient(ellipse, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.04) 40%, transparent 70%)',
           filter: 'blur(60px)',
           pointerEvents: 'none',
         }}
@@ -79,7 +79,7 @@ export default function Hero() {
             fontWeight: 900,
             letterSpacing: '0.3em',
             textTransform: 'uppercase' as const,
-            color: '#1D9E75',
+            color: 'var(--primary)',
             marginBottom: '36px',
           }}
         >
@@ -143,16 +143,16 @@ export default function Hero() {
         >
           {/* Primary CTA — Glassmorphism */}
           <motion.button
-            whileHover={{ scale: 1.06, boxShadow: '0 0 40px rgba(60, 52, 137, 0.4)' }}
+            whileHover={{ scale: 1.06 }}
             whileTap={{ scale: 0.97 }}
             style={{
               padding: '16px 40px',
-              background: 'rgba(60, 52, 137, 0.15)',
+              background: 'rgba(255, 255, 255, 0.15)',
               backdropFilter: 'blur(20px)',
               WebkitBackdropFilter: 'blur(20px)',
-              border: '1px solid rgba(60, 52, 137, 0.3)',
-              borderRadius: '9999px',
-              color: '#fff',
+              border: '1px solid rgba(255, 255, 255, 0.3)',
+              borderRadius: '0',
+              color: 'var(--foreground)',
               fontSize: '11px',
               fontWeight: 900,
               textTransform: 'uppercase' as const,
@@ -178,7 +178,7 @@ export default function Hero() {
               cursor: 'pointer',
               transition: 'color 0.4s ease',
             }}
-            onMouseEnter={(e) => (e.currentTarget.style.color = '#fff')}
+            onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--foreground)')}
             onMouseLeave={(e) => (e.currentTarget.style.color = 'rgba(255,255,255,0.3)')}
           >
             Technical Specs →

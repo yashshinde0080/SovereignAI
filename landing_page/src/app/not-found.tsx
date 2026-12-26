@@ -11,7 +11,7 @@ export default function NotFound() {
         alignItems: 'center',
         justifyContent: 'center',
         gap: '20px',
-        background: '#050505',
+        background: 'var(--background)',
         textAlign: 'center',
         padding: '0 24px',
       }}
@@ -21,8 +21,7 @@ export default function NotFound() {
           width: '10px',
           height: '10px',
           borderRadius: '50%',
-          background: '#3C3489',
-          boxShadow: '0 0 24px rgba(60, 52, 137, 0.8)',
+          background: 'var(--primary)',
         }}
       />
       <h1 style={{ fontSize: 'clamp(3rem, 8vw, 5rem)', fontWeight: 800, letterSpacing: '-0.03em', margin: 0 }}>

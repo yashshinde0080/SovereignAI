@@ -12,7 +12,7 @@ export default function EngineSection() {
       style={{
         position: 'relative',
         padding: '200px 32px',
-        background: '#050505',
+        background: 'var(--background)',
       }}
     >
       <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
@@ -30,7 +30,7 @@ export default function EngineSection() {
               fontWeight: 900,
               letterSpacing: '0.25em',
               textTransform: 'uppercase' as const,
-              color: '#1D9E75',
+              color: 'var(--primary)',
               marginBottom: '20px',
             }}
           >
@@ -70,12 +70,12 @@ export default function EngineSection() {
             viewport={{ once: true }}
             style={{
               padding: '56px',
-              background: 'rgba(10, 10, 12, 0.5)',
-              borderRadius: '32px',
+              background: 'rgba(25, 25, 25, 0.5)',
+              borderRadius: '0',
               border: '1px solid rgba(255,255,255,0.03)',
               transition: 'border-color 0.6s ease',
             }}
-            onMouseEnter={(e) => (e.currentTarget.style.borderColor = 'rgba(60, 52, 137, 0.3)')}
+            onMouseEnter={(e) => (e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.3)')}
             onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'rgba(255,255,255,0.03)')}
           >
             {/* Badge */}
@@ -85,9 +85,9 @@ export default function EngineSection() {
                 alignItems: 'center',
                 gap: '8px',
                 padding: '6px 16px',
-                borderRadius: '9999px',
-                background: 'rgba(60, 52, 137, 0.1)',
-                border: '1px solid rgba(60, 52, 137, 0.2)',
+                borderRadius: '0',
+                background: 'rgba(255, 255, 255, 0.1)',
+                border: '1px solid rgba(255, 255, 255, 0.2)',
                 marginBottom: '40px',
               }}
             >
@@ -96,8 +96,7 @@ export default function EngineSection() {
                   width: '6px',
                   height: '6px',
                   borderRadius: '50%',
-                  background: '#3C3489',
-                  boxShadow: '0 0 8px rgba(60, 52, 137, 0.6)',
+                  background: 'var(--primary)',
                 }}
               />
               <span
@@ -106,7 +105,7 @@ export default function EngineSection() {
                   fontWeight: 900,
                   letterSpacing: '0.15em',
                   textTransform: 'uppercase' as const,
-                  color: '#3C3489',
+                  color: 'var(--primary)',
                 }}
               >
                 Performance Mode
@@ -124,7 +123,7 @@ export default function EngineSection() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               {FEATURES_FULLRAM.map((feat) => (
                 <div key={feat} style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <div style={{ width: '4px', height: '4px', borderRadius: '50%', background: '#3C3489' }} />
+                  <div style={{ width: '4px', height: '4px', borderRadius: '50%', background: 'var(--primary)' }} />
                   <span
                     style={{
                       fontSize: '10px',
@@ -149,12 +148,12 @@ export default function EngineSection() {
             viewport={{ once: true }}
             style={{
               padding: '56px',
-              background: 'rgba(10, 10, 12, 0.5)',
-              borderRadius: '32px',
+              background: 'rgba(25, 25, 25, 0.5)',
+              borderRadius: '0',
               border: '1px solid rgba(255,255,255,0.03)',
               transition: 'border-color 0.6s ease',
             }}
-            onMouseEnter={(e) => (e.currentTarget.style.borderColor = 'rgba(29, 158, 117, 0.3)')}
+            onMouseEnter={(e) => (e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.3)')}
             onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'rgba(255,255,255,0.03)')}
           >
             {/* Badge */}
@@ -164,9 +163,9 @@ export default function EngineSection() {
                 alignItems: 'center',
                 gap: '8px',
                 padding: '6px 16px',
-                borderRadius: '9999px',
-                background: 'rgba(29, 158, 117, 0.1)',
-                border: '1px solid rgba(29, 158, 117, 0.2)',
+                borderRadius: '0',
+                background: 'rgba(255, 255, 255, 0.1)',
+                border: '1px solid rgba(255, 255, 255, 0.2)',
                 marginBottom: '40px',
               }}
             >
@@ -175,8 +174,7 @@ export default function EngineSection() {
                   width: '6px',
                   height: '6px',
                   borderRadius: '50%',
-                  background: '#1D9E75',
-                  boxShadow: '0 0 8px rgba(29, 158, 117, 0.6)',
+                  background: 'var(--primary)',
                 }}
               />
               <span
@@ -185,7 +183,7 @@ export default function EngineSection() {
                   fontWeight: 900,
                   letterSpacing: '0.15em',
                   textTransform: 'uppercase' as const,
-                  color: '#1D9E75',
+                  color: 'var(--primary)',
                 }}
               >
                 Efficiency Mode
@@ -203,7 +201,7 @@ export default function EngineSection() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               {FEATURES_LAYER.map((feat) => (
                 <div key={feat} style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <div style={{ width: '4px', height: '4px', borderRadius: '50%', background: '#1D9E75' }} />
+                  <div style={{ width: '4px', height: '4px', borderRadius: '50%', background: 'var(--primary)' }} />
                   <span
                     style={{
                       fontSize: '10px',

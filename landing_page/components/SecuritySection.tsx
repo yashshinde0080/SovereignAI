@@ -15,7 +15,7 @@ export default function SecuritySection() {
       style={{
         position: 'relative',
         padding: '200px 32px',
-        background: '#050505',
+        background: 'var(--background)',
       }}
     >
       <div style={{ maxWidth: '1000px', margin: '0 auto', textAlign: 'center' }}>
@@ -32,9 +32,9 @@ export default function SecuritySection() {
               alignItems: 'center',
               gap: '10px',
               padding: '6px 16px',
-              borderRadius: '9999px',
-              background: 'rgba(29, 158, 117, 0.08)',
-              border: '1px solid rgba(29, 158, 117, 0.2)',
+              borderRadius: '0',
+              background: 'rgba(255, 255, 255, 0.08)',
+              border: '1px solid rgba(255, 255, 255, 0.2)',
               marginBottom: '48px',
             }}
           >
@@ -43,8 +43,7 @@ export default function SecuritySection() {
                 width: '6px',
                 height: '6px',
                 borderRadius: '50%',
-                background: '#1D9E75',
-                boxShadow: '0 0 8px rgba(29, 158, 117, 0.6)',
+                background: 'var(--primary)',
                 animation: 'pulse 2s infinite',
               }}
             />
@@ -54,7 +53,7 @@ export default function SecuritySection() {
                 fontWeight: 900,
                 letterSpacing: '0.15em',
                 textTransform: 'uppercase' as const,
-                color: '#1D9E75',
+                color: 'var(--primary)',
               }}
             >
               Security Verified
@@ -141,7 +140,7 @@ export default function SecuritySection() {
                     left: 0,
                     width: '0',
                     height: '1px',
-                    background: '#1D9E75',
+                    background: 'var(--primary)',
                     transition: 'width 0.6s ease',
                   }}
                 />

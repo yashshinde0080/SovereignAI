@@ -49,7 +49,7 @@ const SECTIONS: ContentSection[] = [
     description:
       'Portable, self-contained AI infrastructure. Run LLMs on any hardware — laptops, edge devices, air-gapped servers. Zero dependency on cloud providers.',
     features: ['Run on any x86/ARM hardware', 'USB-bootable deployment', 'Zero internet required'],
-    badge: { label: 'Core Technology', color: '#8B84D8' },
+    badge: { label: 'Core Technology', color: 'var(--muted-foreground)' },
     alignment: 'left',
   },
   {
@@ -62,7 +62,7 @@ const SECTIONS: ContentSection[] = [
     description:
       'FullRAM mode loads the entire model into memory for maximum throughput. LayerStream pages layers from storage for infinite capacity on minimal hardware.',
     features: ['FullRAM — instant token generation', 'LayerStream — SSD-based paging', 'Dynamic mode switching'],
-    badge: { label: 'Performance', color: '#1D9E75' },
+    badge: { label: 'Performance', color: 'var(--primary)' },
     alignment: 'right',
   },
   {
@@ -75,7 +75,7 @@ const SECTIONS: ContentSection[] = [
     description:
       'Multi-threaded tensor processing, intelligent KV cache management, and zero-copy data pipelines. Memory is not a limitation — storage becomes compute.',
     features: ['Multi-threaded tensor cores', 'Dynamic KV cache', 'Zero-copy pipeline', 'Hardware-native execution'],
-    badge: { label: 'Architecture', color: '#8B84D8' },
+    badge: { label: 'Architecture', color: 'var(--muted-foreground)' },
     alignment: 'left',
   },
   {
@@ -88,7 +88,7 @@ const SECTIONS: ContentSection[] = [
     description:
       'Air-gapped capable. Zero telemetry. No data ever leaves your hardware. Absolute compute sovereignty for classified and sensitive workloads.',
     features: ['Air-gapped operation', 'Zero telemetry', 'Complete data sovereignty'],
-    badge: { label: 'Security', color: '#1D9E75' },
+    badge: { label: 'Security', color: 'var(--primary)' },
     alignment: 'right',
   },
   {
@@ -327,7 +327,7 @@ export default function ScrollSequence() {
               flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
-              background: '#050505',
+              background: 'var(--background)',
               zIndex: 300,
             }}
           >
@@ -340,7 +340,7 @@ export default function ScrollSequence() {
                 width: '600px',
                 height: '400px',
                 background:
-                  'radial-gradient(ellipse, rgba(60,52,137,0.08) 0%, transparent 70%)',
+                  'radial-gradient(ellipse, rgba(255, 255, 255, 0.08) 0%, transparent 70%)',
                 pointerEvents: 'none',
               }}
             />
@@ -380,8 +380,8 @@ export default function ScrollSequence() {
                 />
                 <defs>
                   <linearGradient id="loaderGrad" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stopColor="#3C3489" />
-                    <stop offset="100%" stopColor="#1D9E75" />
+                    <stop offset="0%" stopColor="var(--primary)" />
+                    <stop offset="100%" stopColor="var(--muted-foreground)" />
                   </linearGradient>
                 </defs>
               </svg>
@@ -425,7 +425,7 @@ export default function ScrollSequence() {
                 width: '160px',
                 height: '1px',
                 background: 'rgba(255,255,255,0.06)',
-                borderRadius: '2px',
+                borderRadius: '0',
                 overflow: 'hidden',
                 marginTop: '20px',
               }}
@@ -433,8 +433,8 @@ export default function ScrollSequence() {
               <motion.div
                 style={{
                   height: '100%',
-                  background: 'linear-gradient(90deg, #3C3489, #1D9E75)',
-                  borderRadius: '2px',
+                  background: 'linear-gradient(90deg, var(--primary), var(--muted-foreground))',
+                  borderRadius: '0',
                 }}
                 initial={{ width: 0 }}
                 animate={{ width: `${loadPercent}%` }}
@@ -453,7 +453,7 @@ export default function ScrollSequence() {
           width: '100%',
           height: '100vh',
           overflow: 'clip',
-          background: '#050505',
+          background: 'var(--background)',
           zIndex: 1,
         }}
       >
@@ -499,7 +499,7 @@ export default function ScrollSequence() {
             left: 0,
             width: `${scrollProgress * 100}%`,
             height: '2px',
-            background: 'linear-gradient(90deg, #3C3489, #1D9E75)',
+            background: 'linear-gradient(90deg, var(--primary), var(--muted-foreground))',
             zIndex: 50,
             transition: 'width 0.1s linear',
           }}
@@ -579,7 +579,7 @@ function SectionOverlay({
   const isHero = section.id === 'hero';
   const isCTA = section.id === 'cta';
   const Heading = isHero ? 'h1' : 'h2';
-  const accentColor = section.badge?.color ?? '#1D9E75';
+  const accentColor = section.badge?.color ?? 'var(--primary)';
 
   return (
     <div
@@ -595,15 +595,14 @@ function SectionOverlay({
         <div
           className="seq-badge"
           style={{
-            background: `${section.badge.color}1f`,
-            border: `1px solid ${section.badge.color}59`,
+            background: `color-mix(in oklab, ${section.badge.color} 12%, transparent)`,
+            border: `1px solid color-mix(in oklab, ${section.badge.color} 35%, transparent)`,
           }}
         >
           <span
             className="seq-badge-dot"
             style={{
               background: section.badge.color,
-              boxShadow: `0 0 8px ${section.badge.color}cc`,
             }}
           />
           <span className="seq-badge-label" style={{ color: section.badge.color }}>

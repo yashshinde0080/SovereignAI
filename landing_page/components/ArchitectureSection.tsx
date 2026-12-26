@@ -3,10 +3,10 @@
 import { motion } from 'framer-motion';
 
 const MODULES = [
-  { label: 'COMPUTE CORES', desc: 'Multi-threaded tensor processing across all available CPU cores.', color: '#3C3489' },
-  { label: 'MEMORY LAYERS', desc: 'Dynamic layer streaming from disk—storage becomes compute.', color: '#1D9E75' },
-  { label: 'KV CACHE', desc: 'Intelligent attention state management for context retention.', color: '#3C3489' },
-  { label: 'PIPELINE', desc: 'Zero-copy data flow architecture with minimal overhead.', color: '#1D9E75' },
+  { label: 'COMPUTE CORES', desc: 'Multi-threaded tensor processing across all available CPU cores.', color: 'var(--primary)' },
+  { label: 'MEMORY LAYERS', desc: 'Dynamic layer streaming from disk—storage becomes compute.', color: 'var(--primary)' },
+  { label: 'KV CACHE', desc: 'Intelligent attention state management for context retention.', color: 'var(--primary)' },
+  { label: 'PIPELINE', desc: 'Zero-copy data flow architecture with minimal overhead.', color: 'var(--primary)' },
 ];
 
 export default function ArchitectureSection() {
@@ -16,7 +16,7 @@ export default function ArchitectureSection() {
       style={{
         position: 'relative',
         padding: '200px 32px',
-        background: '#050505',
+        background: 'var(--background)',
       }}
     >
       <div style={{ maxWidth: '1100px', margin: '0 auto' }}>
@@ -77,12 +77,12 @@ export default function ArchitectureSection() {
               viewport={{ once: true }}
               style={{
                 padding: '48px',
-                background: 'rgba(10, 10, 12, 0.4)',
-                borderRadius: '32px',
+                background: 'rgba(25, 25, 25, 0.4)',
+                borderRadius: '0',
                 border: '1px solid rgba(255,255,255,0.03)',
                 transition: 'border-color 0.6s ease',
               }}
-              onMouseEnter={(e) => (e.currentTarget.style.borderColor = `${item.color}33`)}
+              onMouseEnter={(e) => (e.currentTarget.style.borderColor = `color-mix(in oklab, ${item.color} 20%, transparent)`)}
               onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'rgba(255,255,255,0.03)')}
             >
               {/* Top row */}
@@ -90,8 +90,8 @@ export default function ArchitectureSection() {
                 <span
                   style={{
                     padding: '4px 12px',
-                    borderRadius: '9999px',
-                    background: `${item.color}15`,
+                    borderRadius: '0',
+                    background: `color-mix(in oklab, ${item.color} 8%, transparent)`,
                     color: item.color,
                     fontSize: '9px',
                     fontWeight: 900,
@@ -107,7 +107,6 @@ export default function ArchitectureSection() {
                     height: '8px',
                     borderRadius: '50%',
                     background: item.color,
-                    boxShadow: `0 0 10px ${item.color}80`,
                     animation: 'pulse 2s infinite',
                   }}
                 />

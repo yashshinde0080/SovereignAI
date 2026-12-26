@@ -40,13 +40,12 @@ export default function Navbar() {
           alignItems: 'center',
           justifyContent: 'space-between',
           padding: '12px 32px',
-          borderRadius: '9999px',
-          background: 'rgba(10, 10, 12, 0.6)',
+          borderRadius: '0',
+          background: 'rgba(25, 25, 25, 0.6)',
           backdropFilter: 'blur(20px)',
           WebkitBackdropFilter: 'blur(20px)',
           border: '1px solid rgba(255, 255, 255, 0.08)',
           pointerEvents: 'auto',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
         }}
       >
         {/* Brand */}
@@ -64,8 +63,7 @@ export default function Navbar() {
               width: '8px',
               height: '8px',
               borderRadius: '50%',
-              background: '#3C3489',
-              boxShadow: '0 0 12px rgba(60, 52, 137, 0.8)',
+              background: 'var(--primary)',
             }}
           />
           <span
@@ -73,7 +71,7 @@ export default function Navbar() {
               fontSize: '13px',
               fontWeight: 700,
               letterSpacing: '-0.02em',
-              color: '#fff',
+              color: 'var(--foreground)',
               textTransform: 'uppercase',
             }}
           >
@@ -96,7 +94,7 @@ export default function Navbar() {
                 textDecoration: 'none',
                 transition: 'color 0.4s ease',
               }}
-              onMouseEnter={(e) => (e.currentTarget.style.color = '#fff')}
+              onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--foreground)')}
               onMouseLeave={(e) => (e.currentTarget.style.color = 'rgba(255,255,255,0.6)')}
             >
               {item.label}
@@ -113,23 +111,23 @@ export default function Navbar() {
           rel="noopener noreferrer"
           style={{
             padding: '8px 20px',
-            background: '#fff',
-            color: '#000',
+            background: 'var(--foreground)',
+            color: 'var(--background)',
             fontSize: '10px',
             fontWeight: 900,
             textTransform: 'uppercase',
             letterSpacing: '0.15em',
-            borderRadius: '9999px',
+            borderRadius: '0',
             textDecoration: 'none',
             transition: 'all 0.4s ease',
           }}
           onMouseEnter={(e) => {
-            e.currentTarget.style.background = '#3C3489';
-            e.currentTarget.style.color = '#fff';
+            e.currentTarget.style.background = 'var(--primary)';
+            e.currentTarget.style.color = 'var(--foreground)';
           }}
           onMouseLeave={(e) => {
-            e.currentTarget.style.background = '#fff';
-            e.currentTarget.style.color = '#000';
+            e.currentTarget.style.background = 'var(--foreground)';
+            e.currentTarget.style.color = 'var(--background)';
           }}
         >
           View on GitHub

@@ -6,7 +6,7 @@ export default function Footer() {
       style={{
         position: 'relative',
         zIndex: 2,
-        background: '#050505',
+        background: 'var(--background)',
         borderTop: '1px solid rgba(255,255,255,0.08)',
         padding: '28px 24px',
       }}

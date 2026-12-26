@@ -9,7 +9,7 @@ export default function FinalCTA() {
       style={{
         position: 'relative',
         padding: '200px 32px',
-        background: '#050505',
+        background: 'var(--background)',
         overflow: 'hidden',
       }}
     >
@@ -22,7 +22,7 @@ export default function FinalCTA() {
           transform: 'translate(-50%, -50%)',
           width: '1000px',
           height: '500px',
-          background: 'radial-gradient(ellipse, rgba(60, 52, 137, 0.12) 0%, transparent 70%)',
+          background: 'radial-gradient(ellipse, rgba(255, 255, 255, 0.12) 0%, transparent 70%)',
           pointerEvents: 'none',
         }}
       />
@@ -41,7 +41,7 @@ export default function FinalCTA() {
               fontWeight: 900,
               letterSpacing: '0.25em',
               textTransform: 'uppercase' as const,
-              color: '#1D9E75',
+              color: 'var(--primary)',
               marginBottom: '32px',
             }}
           >
@@ -93,27 +93,26 @@ export default function FinalCTA() {
             whileTap={{ scale: 0.97 }}
             style={{
               padding: '20px 56px',
-              background: '#fff',
-              color: '#000',
+              background: 'var(--foreground)',
+              color: 'var(--background)',
               fontSize: '11px',
               fontWeight: 900,
               textTransform: 'uppercase' as const,
               letterSpacing: '0.15em',
-              borderRadius: '9999px',
+              borderRadius: '0',
               border: 'none',
               cursor: 'pointer',
-              boxShadow: '0 0 60px rgba(255,255,255,0.1), 0 25px 50px rgba(0,0,0,0.5)',
               transition: 'all 0.5s ease',
               position: 'relative' as const,
               overflow: 'hidden',
             }}
             onMouseEnter={(e) => {
-              e.currentTarget.style.background = '#3C3489';
-              e.currentTarget.style.color = '#fff';
+              e.currentTarget.style.background = 'var(--primary)';
+              e.currentTarget.style.color = 'var(--foreground)';
             }}
             onMouseLeave={(e) => {
-              e.currentTarget.style.background = '#fff';
-              e.currentTarget.style.color = '#000';
+              e.currentTarget.style.background = 'var(--foreground)';
+              e.currentTarget.style.color = 'var(--background)';
             }}
           >
             Deploy SovereignAI Edge
@@ -164,7 +163,7 @@ export default function FinalCTA() {
                 textDecoration: 'none',
                 transition: 'color 0.4s ease',
               }}
-              onMouseEnter={(e) => (e.currentTarget.style.color = '#fff')}
+              onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--foreground)')}
               onMouseLeave={(e) => (e.currentTarget.style.color = 'rgba(255,255,255,0.08)')}
             >
               {link}

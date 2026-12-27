@@ -1,0 +1,140 @@
+---
+title: Installation
+description: Install and run SovereignAI Edge via one-click launchers, uv/pip Python backend, Next.js + Electron desktop, or Portable Windows ZIP.
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+SovereignAI Edge can be installed and run in three ways depending on your workflow: **One-Click Launchers** (fastest for local use), **Source / Developer Setup** (`uv` + `npm`), or the **Portable Windows x64 Bundle** (zero-install USB/folder execution).
+
+:::info All paths are relative
+SovereignAI Edge stores models, SQLite databases, FAISS vector indices, and offload caches inside `./workspace/`. No registry writes or machine-wide installation are required.
+:::
+
+---
+
+## 1. One-Click Launchers (Recommended)
+
+From the repository root, use the platform launcher to bootstrap the Python virtual environment (`.venv`), install backend dependencies from `backend/requirements.txt`, and start the FastAPI gateway on `127.0.0.1:8000`.
+
+<Tabs>
+  <TabItem value="windows" label="Windows" default>
+
+```powershell
+# From the repository root
+.\launch.bat
+```
+
+  </TabItem>
+  <TabItem value="unix" label="Linux / macOS">
+
+```bash
+# Make executable once if needed
+chmod +x launch.sh
+./launch.sh
+```
+
+  </TabItem>
+</Tabs>
+
+:::note Host & Port Behavior
+`launch.bat` and `launch.sh` bind `--host 127.0.0.1 --port 8000` directly via `uvicorn app.main:app`. To honor `security.api_port` and `security.bind_localhost_only` from `sovereign_settings.db`, run `python main.py` from `backend/` instead.
+:::
+
+---
+
+## 2. Source / Developer Setup
+
+For active development on the FastAPI backend, Next.js 16 frontend, or Electron 28 desktop shell:
+
+### Backend (Python 3.10+)
+
+`uv` is the canonical package manager for the backend (`uv.lock` is committed), with `pip` + `requirements.txt` as fallback.
+
+<Tabs>
+  <TabItem value="uv" label="uv (Recommended)" default>
+
+```bash
+cd backend
+uv sync
+uv run python main.py
+```
+
+  </TabItem>
+  <TabItem value="pip" label="pip + venv">
+
+```bash
+cd backend
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt
+python main.py
+```
+
+  </TabItem>
+</Tabs>
+
+For hot-reload during backend development, set `SOVEREIGN_RELOAD=1`:
+
+```bash
+cd backend
+SOVEREIGN_RELOAD=1 python main.py
+```
+
+### Frontend (Next.js 16 + React 19)
+
+Requires **Node.js 20.9+** (Node **23+** to run `npm test`, which executes `.ts` files via Node's native TypeScript runner). Uses `npm` only.
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+To build the static export (`frontend/out/`) consumed by Electron:
+
+```bash
+cd frontend
+npm run build
+```
+
+### Electron Desktop Wrapper (Electron 28)
+
+```bash
+cd electron
+npm install
+
+# Connect to live Next.js dev server (localhost:3000)
+USE_DEV_SERVER=true npm run start
+
+# Or launch with static frontend/out/
+npm start
+```
+
+---
+
+## 3. Portable Windows x64 Bundle (Zero-Install)
+
+End users on Windows 10/11 x64 can run SovereignAI Edge from any folder or USB drive without Python or Node.js installed:
+
+1. Extract `SovereignAI-Portable-Windows-x64-v<version>.zip` to any folder or USB drive.
+2. Run `SovereignAI.bat` (or `SovereignAI.exe`).
+3. Download or import model weights into `data\workspace\models\`.
+
+See [Portable Windows Release](/docs/deployment/portable-release) for building the portable bundle with `Script_portable.ps1` and `Script_zip.ps1`.
+
+---
+
+## 4. Verify Installation
+
+Check that the FastAPI gateway is healthy and inspect detected hardware:
+
+```bash
+# CLI check (Windows: sovereign.bat | Linux/macOS: ./sovereign)
+./sovereign system
+
+# Or HTTP check
+curl http://127.0.0.1:8000/v1/system/hardware
+```

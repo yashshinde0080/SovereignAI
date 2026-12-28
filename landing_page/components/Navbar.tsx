@@ -58,12 +58,15 @@ export default function Navbar() {
             textDecoration: 'none',
           }}
         >
-          <span
+          <img
+            src="/sovereign.png"
+            alt="SovereignAI"
+            width={36}
+            height={36}
             style={{
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%',
-              background: 'var(--primary)',
+              display: 'block',
+              objectFit: 'contain',
+              filter: 'brightness(1.25) drop-shadow(0 0 8px rgba(255, 255, 255, 0.3))',
             }}
           />
           <span

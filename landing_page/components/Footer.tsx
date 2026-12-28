@@ -22,7 +22,14 @@ export default function Footer() {
           flexWrap: 'wrap',
         }}
       >
-        <span style={{ fontSize: '12px', color: 'rgba(255,255,255,0.55)' }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: 'rgba(255,255,255,0.55)' }}>
+          <img
+            src="/sovereign.png"
+            alt=""
+            width={32}
+            height={32}
+            style={{ display: 'block', objectFit: 'contain' }}
+          />
           © {new Date().getFullYear()} SovereignAI Edge
         </span>
         <nav aria-label="Footer" style={{ display: 'flex', gap: '28px' }}>

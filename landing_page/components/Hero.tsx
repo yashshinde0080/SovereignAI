@@ -71,6 +71,21 @@ export default function Hero() {
           alignItems: 'center',
         }}
       >
+        {/* Brand Logo */}
+        <motion.img
+          variants={fadeUp}
+          src="/sovereign.png"
+          alt="SovereignAI"
+          width={140}
+          height={140}
+          style={{
+            display: 'block',
+            objectFit: 'contain',
+            marginBottom: '28px',
+            filter: 'brightness(1.25) drop-shadow(0 0 24px rgba(255, 255, 255, 0.3))',
+          }}
+        />
+
         {/* Eyebrow */}
         <motion.p
           variants={fadeUp}

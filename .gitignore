@@ -158,5 +158,7 @@ backend/.venv-build/
 # Release artifacts (scripts/release.sh) — never committed
 releases/
 
+SovereignAIDocsWeb/.docusaurus
+
 build_zip/
 build_exe/
